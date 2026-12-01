@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b3d2e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Señalización">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>Relevamiento de señalización</title>
+<style>
+/* VOICE: herramienta de campo, clara, sin adornos, botones grandes para usar con el auto detenido
+   IDEA: la planilla de relevamiento de la DNV, pasada a una tabla viva
+   PICTURE: la propia planilla y el catálogo de señales dibujadas
+   COLOUR: verde ruta #0b3d2e, amarillo preventiva #f7c600, rojo reglamentaria #c8102e
+   TYPE / LAYOUT: system-ui; tablet horizontal = formulario a la izquierda, planilla a la derecha */
+:root{color-scheme:light dark;
+  --bg:light-dark(#f3f5f2,#0e1512);--card:light-dark(#fff,#16201b);--ink:light-dark(#14201a,#e7efe9);
+  --mute:light-dark(#5d6b63,#9aaba1);--line:light-dark(#d5ddd7,#2a3a31);--verde:#0b3d2e;--verde2:light-dark(#0b3d2e,#3fa57d);
+  --ama:#f7c600;--rojo:#c8102e;--sel:light-dark(#e3f2ea,#1f3a2d);--r:12px}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+header{background:var(--verde);color:#fff;display:flex;gap:10px;align-items:center;flex-wrap:wrap;
+  padding:calc(env(safe-area-inset-top) + 10px) max(14px,env(safe-area-inset-right)) 10px max(14px,env(safe-area-inset-left))}
+header h1{font-size:18px;margin:0 auto 0 0;font-weight:700;letter-spacing:.01em;display:flex;align-items:center;gap:8px}
+header select{background:#ffffff1a;border:1px solid #ffffff55;border-radius:10px;padding:8px 10px;color:#fff;max-width:260px;min-height:44px}
+header select option{color:#000}
+.hb{background:#ffffff1a;border:1px solid #ffffff55;color:#fff;border-radius:10px;padding:8px 14px;min-height:44px;font-weight:600}
+.hb.pri{background:var(--ama);color:#111;border-color:var(--ama)}
+main{display:grid;grid-template-columns:minmax(340px,430px) minmax(0,1fr);gap:14px;padding:14px max(14px,env(safe-area-inset-right)) calc(14px + env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left));align-items:start}
+@media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px}
+.card h2{font-size:15px;margin:0 0 10px;color:var(--mute);font-weight:600}
+label.l{display:block;font-size:13px;color:var(--mute);margin:12px 0 5px}
+input[type=text],input[type=number],input[type=date],select,textarea{width:100%;border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:10px 12px;min-height:46px;font-size:16px}
+textarea{min-height:64px;resize:vertical}
+input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible{outline:3px solid var(--ama);outline-offset:1px}
+.row{display:flex;gap:8px;align-items:center}
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:6px}
+.seg button{border:1px solid var(--line);background:var(--bg);border-radius:10px;min-height:48px;font-weight:600;padding:4px;font-size:15px;overflow-wrap:anywhere}
+.seg button[aria-pressed=true]{background:var(--verde2);border-color:var(--verde2);color:#fff}
+.prog{display:flex;gap:6px;align-items:stretch}
+.prog input{font-size:24px;font-weight:700;text-align:center;font-variant-numeric:tabular-nums}
+.nud{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin-top:6px}
+.nud button{border:1px solid var(--line);background:var(--bg);border-radius:10px;min-height:42px;font-size:14px;font-variant-numeric:tabular-nums}
+.hint{font-size:13px;color:var(--mute);margin-top:5px}
+.selsen{display:flex;gap:12px;align-items:center;border:2px dashed var(--line);border-radius:12px;padding:10px;min-height:84px;width:100%;background:var(--bg);text-align:left}
+.selsen.ok{border-style:solid;border-color:var(--verde2)}
+.selsen svg{flex:none}
+.selsen b{display:block;font-size:18px}
+.recent{display:flex;gap:6px;overflow-x:auto;padding:6px 0 2px}
+.recent button{flex:none;border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:4px;display:flex;flex-direction:column;align-items:center;font-size:11px;width:62px;min-height:62px}
+.big{width:100%;min-height:56px;border:0;border-radius:12px;background:var(--verde2);color:#fff;font-weight:700;font-size:18px;margin-top:14px}
+.ghost{border:1px solid var(--line);background:var(--bg);border-radius:10px;min-height:44px;padding:6px 12px;font-weight:600}
+.danger{color:#fff;background:var(--rojo);border:0;border-radius:10px;min-height:44px;padding:6px 14px;font-weight:600}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.thumbs{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.thumbs div{position:relative}
+.thumbs img{width:64px;height:64px;object-fit:cover;border-radius:8px;display:block}
+.thumbs button{position:absolute;top:-6px;right:-6px;width:24px;height:24px;border-radius:50%;border:0;background:var(--rojo);color:#fff;font-size:14px;line-height:1;padding:0}
+/* planilla */
+.ph{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.ph h2{margin:0 auto 0 0;color:var(--ink);font-size:18px}
+.meta{font-size:13px;color:var(--mute)}
+.tw{overflow-x:auto;border:1px solid var(--line);border-radius:10px}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th{position:sticky;top:0;background:var(--sel);text-align:left;font-weight:600;padding:8px;white-space:nowrap;font-size:13px}
+td{padding:7px 8px;border-top:1px solid var(--line);vertical-align:middle}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+tr.it{cursor:pointer}
+tr.it:hover td{background:var(--sel)}
+tr.ed td{background:light-dark(#fff6cc,#3a3310)}
+td .ic{display:flex;align-items:center;gap:6px;white-space:nowrap;font-weight:600}
+th.c,td.c{text-align:center;width:9%}
+th.izq,th.der{text-align:center}
+td.izq{text-align:right}
+.cell{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:center}
+.sg{display:inline-flex;align-items:center;gap:6px;border-radius:8px;padding:3px;cursor:pointer;border:2px solid transparent}
+.sg:hover{background:var(--sel)}
+.sg.ed{border-color:var(--ama)}
+.sg .lt{font-size:11px;font-weight:700;align-self:flex-start;color:#c8102e}
+.sg .cap{font-size:13px;line-height:1.2;white-space:pre-line}
+td.izq .sg{flex-direction:row-reverse}
+.pk{color:#1a4fd6;font-weight:700}
+td.km{white-space:nowrap;font-variant-numeric:tabular-nums;font-weight:600;width:11%}
+td{height:64px}
+.est{display:inline-block;padding:2px 8px;border-radius:99px;font-size:12px;font-weight:600;white-space:nowrap}
+.est.N{background:#d8f3e3;color:#0b5a37}.est.E{background:#e5e8e6;color:#333}.est.R{background:#fbd9dd;color:#8e0c20}.est.M{background:#ffe7c2;color:#7a4700}
+.empty{padding:40px 16px;text-align:center;color:var(--mute)}
+.empty b{display:block;color:var(--ink);font-size:17px;margin-bottom:4px}
+/* modal */
+dialog{border:0;border-radius:16px;padding:0;background:var(--card);color:var(--ink);width:min(920px,96vw);max-height:92vh;box-shadow:0 20px 60px #0006}
+dialog::backdrop{background:#0008}
+.mh{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--card);z-index:1}
+.mh h3{margin:0 auto 0 0;font-size:18px}
+.mb{padding:14px 16px;overflow:auto;max-height:calc(92vh - 70px)}
+.cat-tools{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.cat-tools input{flex:1 1 220px}
+.letras{display:grid;grid-template-columns:repeat(auto-fill,minmax(74px,1fr));gap:6px}
+.letras button{border:1px solid var(--line);background:var(--bg);border-radius:10px;min-height:52px;padding:4px;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.1}
+.letras button b{font-size:18px}.letras button span{font-size:11px;color:var(--mute)}
+.letras button[aria-pressed=true]{background:var(--verde2);border-color:var(--verde2);color:#fff}.letras button[aria-pressed=true] span{color:#fff}
+.lrow{display:grid;grid-template-columns:80px minmax(0,1fr) 44px;gap:8px;margin-bottom:8px}
+.pad-wrap{display:grid;grid-template-columns:220px minmax(0,1fr);gap:12px;margin-bottom:12px;align-items:start}
+@media(max-width:600px){.pad-wrap{grid-template-columns:minmax(0,1fr)}}
+.pad{position:relative;height:180px;border:2px dashed var(--line);border-radius:12px;background:var(--bg);touch-action:none}
+.pad canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+.padhint{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);text-align:center;color:var(--mute);font-size:14px;pointer-events:none}
+.pad .ghost{position:absolute;right:6px;bottom:6px;min-height:36px;padding:4px 10px;font-size:13px}
+.pad-side{display:flex;flex-direction:column;gap:8px}
+.pad-side .ghost{align-self:flex-start}
+.tabs{display:flex;gap:6px;overflow-x:auto;margin-bottom:10px}
+.tabs button{flex:none;border:1px solid var(--line);background:var(--bg);border-radius:99px;padding:6px 14px;min-height:40px;font-weight:600;font-size:14px}
+.tabs button[aria-pressed=true]{background:var(--verde2);color:#fff;border-color:var(--verde2)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:8px}
+.grid button{border:1px solid var(--line);background:var(--bg);border-radius:12px;padding:8px 6px;display:flex;flex-direction:column;align-items:center;gap:4px;min-height:130px}
+.grid button b{font-size:14px}
+.grid button span{font-size:11.5px;color:var(--mute);text-align:center;line-height:1.25}
+.exp{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
+.exp button{border:1px solid var(--line);background:var(--bg);border-radius:12px;padding:14px;text-align:left;min-height:96px}
+.exp button b{display:block;font-size:17px;margin-bottom:3px}
+.exp button span{font-size:13px;color:var(--mute)}
+.toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#111;color:#fff;padding:12px 18px;border-radius:12px;font-weight:600;z-index:99;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw}
+.toast.on{opacity:1}
+@media(prefers-reduced-motion:reduce){.toast{transition:none}}
+@media(max-width:600px){header h1 span{display:none}.nud{grid-template-columns:repeat(3,1fr)}}
+</style>
+</head>
+<body>
+<header>
+  <h1><svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M13 1 25 13 13 25 1 13Z" fill="#f7c600" stroke="#111" stroke-width="1.5"/><rect x="12" y="7" width="2" height="9" fill="#111"/><rect x="12" y="17.5" width="2" height="2" fill="#111"/></svg><span>Relevamiento de señalización</span></h1>
+  <select id="selProy" aria-label="Proyecto"></select>
+  <button class="hb" id="btnProy">Proyecto</button>
+  <button class="hb pri" id="btnExp">Exportar</button>
+</header>
+
+<main>
+  <section class="card" id="form" aria-label="Cargar señal">
+    <h2 id="formTit">Nueva señal</h2>
+
+    <label class="l" for="inProg" style="margin-top:0">Km (como en la planilla: 13.250 ó 13+1040)</label>
+    <div class="prog"><input type="text" inputmode="decimal" id="inProg" autocomplete="off" placeholder="000+000"></div>
+    <div class="hint" id="progHint"></div>
+    <div class="nud" id="nud">
+      <button data-d="-100">−100</button><button data-d="-10">−10</button><button data-d="-1">−1</button>
+      <button data-d="1">+1</button><button data-d="10">+10</button><button data-d="100">+100</button>
+    </div>
+
+    <label class="l">Lado</label>
+    <div class="seg" role="group" aria-label="Lado" id="segLado">
+      <button data-v="LI">lat. Izq</button><button data-v="I">Izquierda</button><button data-v="A">Ambos</button><button data-v="D">Derecha</button><button data-v="LD">lat. Der</button>
+    </div>
+
+    <label class="l">Señal</label>
+    <button class="selsen" id="btnSel" aria-label="Elegir señal del catálogo"><span id="selVis">Tocá para elegir del catálogo</span></button>
+    <div class="recent" id="recent" aria-label="Usadas recientemente"></div>
+    <div id="picRow" style="display:none">
+      <label class="l">Pictograma encima (opcional)</label>
+      <div class="row"><div class="row" id="picVis" style="flex:1;gap:8px;font-size:14px"></div><button class="ghost" id="picElegir">Elegir</button><button class="ghost" id="picQuitar">Quitar</button></div>
+    </div>
+
+    <div class="two">
+      <div><label class="l" for="inVal" id="lblVal">Valor en la señal</label><textarea id="inVal" rows="2" style="min-height:46px" placeholder="ej. 45 · 18 t · texto"></textarea></div>
+      <div><label class="l" for="inMed">Medidas</label><input type="text" id="inMed" list="meds" placeholder="ej. 1.80 x 0.90"><datalist id="meds"><option>1.80 x 0.90</option><option>2.20 x 1.20</option><option>2.40 x 1.20</option><option>0.60 x 0.90</option></datalist></div>
+    </div>
+    <label class="l" for="inLey">Texto junto a la señal / leyenda</label>
+    <textarea id="inLey" rows="2" style="min-height:52px" placeholder="ej. Alcantarilla · Cerro Chato 83 / A Ruta 6 41"></textarea>
+
+    <label class="l" style="display:flex;align-items:center">Qué hay que hacer <button class="ghost" id="btnLet" style="margin-left:auto;min-height:32px;padding:2px 10px;font-size:13px">Editar letras</button></label>
+    <div class="letras" role="group" aria-label="Qué hay que hacer" id="segEst"></div>
+
+    <label class="l" for="inObs">Observaciones (columna OBS.)</label>
+    <textarea id="inObs" placeholder="Estado del poste, visibilidad, referencia…"></textarea>
+
+    <div class="row" style="margin-top:12px;flex-wrap:wrap">
+      <label class="ghost" style="display:inline-flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="gpsAuto" checked style="width:20px;height:20px">GPS al guardar</label>
+      <label class="ghost" style="display:inline-flex;align-items:center;cursor:pointer">📷 Foto<input type="file" id="inFoto" accept="image/*" capture="environment" multiple hidden></label>
+      <span class="hint" id="gpsTxt" style="margin:0"></span>
+    </div>
+    <div class="thumbs" id="thumbs"></div>
+
+    <button class="big" id="btnGuardar">Guardar señal</button>
+    <div class="row" id="edBar" style="margin-top:8px;display:none">
+      <button class="ghost" id="btnCancel" style="flex:1">Cancelar edición</button>
+      <button class="danger" id="btnBorrar">Borrar</button>
+    </div>
+  </section>
+
+  <section class="card" aria-label="Planilla">
+    <div class="ph">
+      <h2 id="tit">Planilla</h2>
+      <span class="meta" id="cnt"></span>
+    </div>
+    <div class="meta" id="sub" style="margin:-4px 0 10px"></div>
+    <div class="tw"><table id="tabla">
+      <thead><tr><th>Km</th><th class="c">lat.</th><th class="izq">Izquierda</th><th class="der">Derecha</th><th class="c">lat.</th><th>OBS.</th></tr></thead>
+      <tbody></tbody>
+    </table></div>
+  </section>
+</main>
+
+<dialog id="dCat">
+  <div class="mh"><h3 id="catTit">Catálogo de señales</h3><button class="ghost" data-close>Cerrar</button></div>
+  <div class="mb">
+    <div class="pad-wrap">
+      <div class="pad"><canvas id="pad" aria-label="Dibujá la silueta de la señal"></canvas><span class="padhint" id="padHint">Dibujá la silueta: ○ △ ◇ ▭</span><button class="ghost" id="padClr">Borrar</button></div>
+      <div class="pad-side">
+        <input type="text" id="catQ" placeholder="O escribí código o nombre (ej. P-24, curva, pare)">
+        <div class="hint" id="padRes" style="min-height:22px"></div>
+        <button class="ghost" id="btnNueva">+ Señal personalizada</button>
+      </div>
+    </div>
+    <div class="tabs" id="catTabs"></div>
+    <div class="grid" id="catGrid"></div>
+  </div>
+</dialog>
+
+<dialog id="dCustom">
+  <div class="mh"><h3>Señal personalizada</h3><button class="ghost" data-close>Cerrar</button></div>
+  <div class="mb">
+    <p class="hint" style="margin-top:0">Para señales que no están en el catálogo (obras, cartelería especial, etc.). Queda guardada en esta tablet.</p>
+    <div class="two">
+      <div><label class="l" for="cCod">Código</label><input type="text" id="cCod" placeholder="ej. O-12"></div>
+      <div><label class="l" for="cForma">Forma</label><select id="cForma">
+        <option value="circ">Circular (reglamentaria)</option><option value="rombo">Rombo (preventiva)</option><option value="rect">Rectángulo verde</option><option value="rectazul">Rectángulo azul</option><option value="rectama">Rectángulo amarillo</option><option value="rectnar">Rectángulo naranja (obra)</option><option value="tri">Triángulo</option></select></div>
+    </div>
+    <label class="l" for="cNom">Nombre</label><input type="text" id="cNom">
+    <label class="l" for="cGli">Texto en el dibujo (corto)</label><input type="text" id="cGli" maxlength="12">
+    <button class="big" id="cOk">Agregar al catálogo</button>
+  </div>
+</dialog>
+
+<dialog id="dProy">
+  <div class="mh"><h3 id="pTit">Proyecto</h3><button class="ghost" data-close>Cerrar</button></div>
+  <div class="mb">
+    <div class="two">
+      <div><label class="l" for="pNom">Nombre corto (para la lista)</label><input type="text" id="pNom" placeholder="ej. R19 0-26 A"></div>
+      <div><label class="l" for="pRuta">Ruta</label><input type="text" id="pRuta" placeholder="ej. 8"></div>
+      <div><label class="l" for="pTramo">Sufijo / sentido (ej. A)</label><input type="text" id="pTramo"></div>
+      <div><label class="l" for="pFecha">Fecha</label><input type="date" id="pFecha"></div>
+      <div><label class="l" for="pIni">Desde (ej. 0k000)</label><input type="text" id="pIni" placeholder="0k000"></div>
+      <div><label class="l" for="pFin">Hasta (ej. 26k000)</label><input type="text" id="pFin" placeholder="26k000"></div>
+    </div>
+    <label class="l" for="pEq">Equipo / relevado por</label><input type="text" id="pEq">
+
+    <label class="l">Rótulo de las láminas</label>
+    <div class="two">
+      <div><input type="text" id="pProy" placeholder="Proyecto: nombre"></div>
+      <div><input type="text" id="pProyF" placeholder="Proyecto: fecha (ej. 02/2025)"></div>
+      <div><input type="text" id="pSup" placeholder="Supervisión: nombre"></div>
+      <div><input type="text" id="pSupF" placeholder="Supervisión: fecha"></div>
+      <div><input type="text" id="pEje" placeholder="Ejecución: nombre"></div>
+      <div><input type="text" id="pEjeF" placeholder="Ejecución: fecha"></div>
+      <div><input type="text" id="pLic" placeholder="Lic/OT"></div>
+      <div><input type="number" id="pLam" placeholder="Primera lámina (ej. 1)" min="0"></div>
+    </div>
+    <div class="hint">El título de las láminas se arma solo: "Ruta 19 - 0k000 - 26k000 A". Si ya hay una lámina en planta (la 00), dejá la primera en 1.</div>
+    <button class="big" id="pOk">Guardar proyecto</button>
+    <div class="row" style="margin-top:16px;flex-wrap:wrap">
+      <button class="ghost" id="pNuevo">+ Nuevo proyecto</button>
+      <button class="ghost" id="pImp">Importar respaldo (.json)</button>
+      <input type="file" id="pImpF" accept=".json,application/json" hidden>
+      <button class="danger" id="pDel" style="margin-left:auto">Borrar proyecto</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="dExp">
+  <div class="mh"><h3>Exportar</h3><button class="ghost" data-close>Cerrar</button></div>
+  <div class="mb">
+    <div class="exp">
+      <button id="xPdf"><b>PDF</b><span>Las láminas de la planilla en A4, con el rótulo, listas para imprimir. Incluye anexo de fotos.</span></button>
+      <button id="xDxf"><b>CAD (DXF)</b><span>Las mismas láminas dibujadas en CAD, en milímetros, una al lado de la otra.</span></button>
+      <button id="xCsv"><b>Excel (CSV)</b><span>La planilla en tabla, para planillas de cálculo.</span></button>
+      <button id="xJson"><b>Respaldo (.json)</b><span>Todo el proyecto con fotos, para pasarlo a otra tablet o guardar copia.</span></button>
+    </div>
+    <label class="l" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="xFotos" checked style="width:22px;height:22px"> Incluir fotos en el PDF</label>
+    <p class="hint">En el DXF cada señal es un bloque con el nombre de su código (R-7, P-1a, VEL…). Si en el CAD tienen bloques propios con esos nombres, al redefinirlos se reemplazan todas las señales de una vez. Las letras, los textos y la grilla van en capas separadas.</p>
+  </div>
+</dialog>
+
+<dialog id="dLet">
+  <div class="mh"><h3>Letras de acción</h3><button class="ghost" data-close>Cerrar</button></div>
+  <div class="mb">
+    <p class="hint" style="margin-top:0">Las letras que van junto a cada señal en la planilla. Se guardan en esta tablet y valen para todos los proyectos.</p>
+    <div id="letList"></div>
+    <button class="ghost" id="letAdd">+ Agregar letra</button>
+    <button class="big" id="letOk">Guardar letras</button>
+  </div>
+</dialog>
+
+<dialog id="dConf">
+  <div class="mb" style="padding:20px">
+    <p id="confTxt" style="font-size:17px;margin:0 0 16px"></p>
+    <div class="row" style="justify-content:flex-end"><button class="ghost" id="confNo">Cancelar</button><button class="danger" id="confSi">Borrar</button></div>
+  </div>
+</dialog>
+
+<div class="toast" id="toast" role="status"></div>
+
+<script src="catalogo.js"></script>
+<script src="dnv.js"></script>
+<script src="dibujos.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
+<script src="app.js"></script>
+<script src="dxf.js"></script>
+</body>
+</html>

@@ -1,0 +1,461 @@
+{
+'use strict';
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const LADOS = {LI:'lat. Izq', I:'Izquierda', A:'Ambos', D:'Derecha', LD:'lat. Der'};
+
+/* ---------- almacenamiento ---------- */
+const KEY = 'senal.v1';
+let DB;
+try { DB = JSON.parse(localStorage.getItem(KEY)) || null; } catch (e) { DB = null; }
+if (!DB) DB = {proyectos: [], actual: null, custom: [], recientes: []};
+if (!DB.letras) DB.letras = [{l: 'N', d: 'Nuevo'}, {l: 'T', d: 'Cambiar todo'}, {l: 'R', d: 'Retirar'}, {l: 'P', d: 'Cambiar poste'}, {l: 'CH', d: 'Cambiar chapa'}];
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(DB)); } catch (e) { toast('No se pudo guardar: memoria llena'); } };
+let idb = null;
+const idbOpen = () => new Promise(res => {
+  try {
+    const r = indexedDB.open('senal-fotos', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('f');
+    r.onsuccess = () => { idb = r.result; res(idb); };
+    r.onerror = () => res(null);
+  } catch (e) { res(null); }
+});
+const fotoPut = (id, data) => new Promise(res => { if (!idb) return res(); const t = idb.transaction('f', 'readwrite'); t.objectStore('f').put(data, id); t.oncomplete = res; t.onerror = res; });
+const fotoGet = id => new Promise(res => { if (!idb) return res(null); const r = idb.transaction('f').objectStore('f').get(id); r.onsuccess = () => res(r.result || null); r.onerror = () => res(null); });
+const fotoDel = id => { if (idb) idb.transaction('f', 'readwrite').objectStore('f').delete(id); };
+
+/* ---------- catálogo ---------- */
+// catálogo: primero las señales DNV (bloques del CAD del usuario); del catálogo anterior quedan las que no están ahí (informativas, servicios, PK, veletas…)
+const DNV = window.CATALOGO_DNV || [], codDNV = new Set(DNV.map(s => s.cod));
+const BASE = CATALOGO_BASE.map(([cod, nom, g, forma, gli]) => ({cod, nom, g, forma, gli})).filter(s => !codDNV.has(s.cod) && !(DNV.length && (s.g === 'R' || s.g === 'P')));
+const catalogo = () => [...DNV, ...BASE, ...DB.custom.map(c => ({...c, g: 'X'}))];
+const sen = cod => catalogo().find(s => s.cod === cod) || {cod, nom: cod, g: 'X', forma: 'rect', gli: cod};
+
+/* ---------- progresivas ---------- */
+// "13.250" -> 13250 m · "13+1040" -> 14040 m · "1+1177" -> 2177 m · "13" -> 13000 m
+function progNum(t) {
+  t = String(t || '').trim().replace(/\s/g, '');
+  let m;
+  if ((m = t.match(/^(\d+)[+kK](\d+)$/))) return +m[1] * 1000 + +m[2];
+  if ((m = t.match(/^(\d+)[.,](\d{1,3})$/))) return +m[1] * 1000 + +m[2].padEnd(3, '0');
+  if ((m = t.match(/^(\d+)$/))) return +m[1] * 1000;
+  return NaN;
+}
+function progAdd(t, d) {
+  t = String(t || '').trim();
+  let m;
+  if ((m = t.match(/^(\d+)\+(\d+)$/))) return m[1] + '+' + Math.max(0, +m[2] + d);
+  const n = progNum(t);
+  const v = Math.max(0, (isNaN(n) ? 0 : n) + d);
+  return Math.floor(v / 1000) + '.' + String(v % 1000).padStart(3, '0');
+}
+const itemNum = it => it.cod === 'PK' ? (it.prog ? progNum(it.prog) : (+it.val || 0) * 1000) - 0.5 : progNum(it.prog);
+
+/* ---------- dibujo de señales: ver dibujos.js ---------- */
+const {svgSen, pngSen} = window.DIBUJO;
+
+/* ---------- estado de la pantalla ---------- */
+const F = {lado: 'D', est: 'N', cod: null, pic: null, fotos: [], lat: null, lon: null, edit: null};
+const picDe = it => it && it.pic ? sen(it.pic) : null;
+const proy = () => DB.proyectos.find(p => p.id === DB.actual);
+function nuevoProyecto() {
+  const p = {id: uid(), nombre: 'Proyecto nuevo', ruta: '', tramo: '', desde: '', hasta: '', fecha: new Date().toISOString().slice(0, 10), equipo: '', proy: '', proyF: '', sup: '', supF: '', eje: '', ejeF: '', lic: '', lam: 1, items: []};
+  DB.proyectos.push(p); DB.actual = p.id; save(); return p;
+}
+if (!proy()) { if (DB.proyectos[0]) DB.actual = DB.proyectos[0].id; else nuevoProyecto(); }
+
+let tt;
+function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), 2200); }
+function confirmar(txt, si = 'Borrar') {
+  return new Promise(res => {
+    const d = $('#dConf'); $('#confTxt').textContent = txt; $('#confSi').textContent = si;
+    const fin = v => { d.close(); $('#confSi').onclick = $('#confNo').onclick = null; res(v); };
+    $('#confSi').onclick = () => fin(true); $('#confNo').onclick = () => fin(false);
+    d.showModal();
+  });
+}
+const segSet = (id, v) => document.querySelectorAll(id + ' button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v));
+function renderLetras() {
+  $('#segEst').innerHTML = [...DB.letras, {l: '', d: 'ninguna'}].map(x => `<button data-v="${esc(x.l)}" title="${esc(x.d)}"><b>${esc(x.l || '—')}</b><span>${esc(x.d)}</span></button>`).join('') + '<button data-add="1" title="Agregar una letra nueva"><b>+</b><span>nueva</span></button>';
+  segSet('#segEst', F.est);
+}
+const letDesc = l => (DB.letras.find(x => x.l === l) || {}).d || '';
+
+function titulo(p) { return ['Ruta ' + (p.ruta || '?'), p.desde, p.hasta].filter(Boolean).join(' - ') + (p.tramo ? ' ' + p.tramo : ''); }
+function renderProys() {
+  $('#selProy').innerHTML = DB.proyectos.map(p => `<option value="${esc(p.id)}"${p.id === DB.actual ? ' selected' : ''}>${esc(p.nombre)}</option>`).join('');
+}
+function filas(p) { // agrupa por progresiva: una fila por Km, como la planilla
+  const its = [...p.items].sort((a, b) => itemNum(a) - itemNum(b) || a.t - b.t);
+  const rows = [];
+  for (const it of its) {
+    const key = it.cod === 'PK' ? 'PK' + it.id : String(it.prog).trim();
+    let r = rows.find(x => x.key === key);
+    if (!r) { r = {key, prog: it.prog, pk: it.cod === 'PK' ? it : null, LI: [], I: [], D: [], LD: [], obs: []}; rows.push(r); }
+    if (it.cod === 'PK') continue;
+    if (it.lado === 'A') { r.I.push({it, mir: false}); r.D.push({it, mir: true}); } else r[it.lado].push({it, mir: it.lado === 'D' || it.lado === 'LD'});
+    const o = [it.med, it.obs].filter(Boolean).join(' · '); if (o && !r.obs.includes(o)) r.obs.push(o);
+  }
+  return rows;
+}
+const mirrorable = s => ['veleta', 'chevron'].includes(s.forma) || s.cod === 'CHEV';
+function renderTabla() {
+  const p = proy();
+  $('#tit').textContent = 'Planilla · ' + titulo(p);
+  const n = p.items.filter(i => i.cod !== 'PK').length;
+  $('#cnt').textContent = n + (n === 1 ? ' señal' : ' señales');
+  $('#sub').textContent = [p.fecha, p.equipo].filter(Boolean).join(' · ');
+  const tb = $('#tabla tbody');
+  if (!p.items.length) { tb.innerHTML = `<tr><td colspan="6" class="empty"><b>Todavía no hay señales</b>Cargá la primera con el formulario. Se ordenan solas por Km.</td></tr>`; return; }
+  const cell = arr => `<div class="cell">${arr.map(({it, mir}) => { const s = sen(it.cod); const m = mir && mirrorable(s);
+    return `<span class="sg${F.edit === it.id ? ' ed' : ''}" data-id="${esc(it.id)}" title="${esc(it.cod + ' ' + s.nom)}">${svgSen(s, it.val, 44, m, picDe(it))}${it.est ? `<span class="lt" title="${esc(letDesc(it.est))}">${esc(it.est)}</span>` : ''}${it.ley ? `<span class="cap">${esc(it.ley)}</span>` : ''}${it.fotos && it.fotos.length ? '📷' : ''}</span>`; }).join('')}</div>`;
+  tb.innerHTML = filas(p).map(r => r.pk
+    ? `<tr><td class="km"><span class="sg${F.edit === r.pk.id ? ' ed' : ''}" data-id="${esc(r.pk.id)}"><span class="pk">PK ${esc(r.pk.val)}</span>${r.pk.est ? `<span class="lt">${esc(r.pk.est)}</span>` : ''}</span></td><td class="c"></td><td class="izq"></td><td></td><td class="c"></td><td class="meta">${esc(r.pk.obs || '')}</td></tr>`
+    : `<tr><td class="km">${esc(r.prog)}</td><td class="c">${cell(r.LI)}</td><td class="izq">${cell(r.I)}</td><td>${cell(r.D)}</td><td class="c">${cell(r.LD)}</td><td class="meta">${esc(r.obs.join(' · '))}</td></tr>`).join('');
+}
+function renderSel() {
+  const b = $('#btnSel');
+  if (!F.cod) { b.classList.remove('ok'); b.innerHTML = '<span>Tocá para elegir del catálogo</span>'; return; }
+  const s = sen(F.cod); b.classList.add('ok');
+  b.innerHTML = svgSen(s, $('#inVal').value, 60, false, F.pic ? sen(F.pic) : null) + `<span><b>${esc(s.cod)}</b>${esc(s.nom)}${s.med ? `<small style="display:block;color:var(--mute)">${esc(s.med)}</small>` : ''}</span>`;
+  $('#lblVal').textContent = s.cod === 'PK' ? 'Número de PK' : s.cod === 'VEL' ? 'Cantidad (va en el texto)' : s.var === 'num' ? 'Número / valor en la señal' : s.pl ? 'Texto en la señal (una o varias líneas)' : 'Valor en la señal';
+  $('#picRow').style.display = s.pl ? '' : 'none';
+  $('#picVis').innerHTML = F.pic ? svgSen(sen(F.pic), '', 36) + `<span>${esc(F.pic)} · ${esc(sen(F.pic).nom)}</span>` : '<span>Ninguno</span>';
+  $('#picQuitar').style.display = F.pic ? '' : 'none';
+}
+function renderRecent() {
+  $('#recent').innerHTML = DB.recientes.slice(0, 12).map(c => { const s = sen(c); return `<button data-c="${esc(c)}" title="${esc(s.nom)}">${svgSen(s, '', 36)}${esc(c)}</button>`; }).join('');
+}
+function renderFotos() {
+  Promise.all(F.fotos.map(fotoGet)).then(ds => {
+    $('#thumbs').innerHTML = ds.map((d, i) => d ? `<div><img src="${d}" alt="foto ${i + 1}"><button data-i="${i}" aria-label="Quitar foto">×</button></div>` : '').join('');
+  });
+}
+function limpiar(mantener = true) {
+  F.cod = mantener ? F.cod : null; if (!mantener) F.pic = null; F.fotos = []; F.lat = F.lon = null; F.edit = null;
+  $('#inVal').value = ''; $('#inLey').value = ''; $('#inObs').value = ''; $('#inMed').value = '';
+  if (F.cod && sen(F.cod).med) { $('#inMed').value = sen(F.cod).med; $('#inMed').dataset.auto = '1'; }
+  $('#gpsTxt').textContent = ''; $('#formTit').textContent = 'Nueva señal'; $('#btnGuardar').textContent = 'Guardar señal'; $('#edBar').style.display = 'none';
+  renderSel(); renderFotos(); renderTabla();
+}
+function cargar(it) {
+  F.edit = it.id; F.cod = it.cod; F.pic = it.pic || null; F.lado = it.lado; F.est = it.est; F.fotos = [...(it.fotos || [])]; F.lat = it.lat; F.lon = it.lon;
+  $('#inProg').value = it.prog || ''; $('#inVal').value = it.val || ''; $('#inLey').value = it.ley || ''; $('#inObs').value = it.obs || ''; $('#inMed').value = it.med || '';
+  segSet('#segLado', F.lado); renderLetras();
+  $('#gpsTxt').textContent = it.lat ? `GPS ${(+it.lat).toFixed(5)}, ${(+it.lon).toFixed(5)}` : '';
+  $('#formTit').textContent = 'Editando señal'; $('#btnGuardar').textContent = 'Guardar cambios'; $('#edBar').style.display = 'flex';
+  renderSel(); renderFotos(); renderTabla(); progHint();
+  $('#form').scrollIntoView({behavior: 'smooth', block: 'start'});
+}
+function progHint() {
+  const v = $('#inProg').value.trim(), n = progNum(v);
+  $('#progHint').textContent = !v ? '' : isNaN(n) ? 'No entiendo ese Km. Usá 13.250 ó 13+1040.' : `= ${(n / 1000).toFixed(3)} km desde el origen`;
+}
+
+/* ---------- guardar ---------- */
+function pedirGps(it) {
+  if (!navigator.geolocation) return;
+  $('#gpsTxt').textContent = 'Buscando GPS…';
+  navigator.geolocation.getCurrentPosition(pos => {
+    it.lat = +pos.coords.latitude.toFixed(6); it.lon = +pos.coords.longitude.toFixed(6); save();
+    if (F.edit === it.id || !F.edit) $('#gpsTxt').textContent = `GPS ${it.lat.toFixed(5)}, ${it.lon.toFixed(5)} (±${Math.round(pos.coords.accuracy)} m)`;
+  }, () => { $('#gpsTxt').textContent = 'Sin GPS (se guardó igual)'; }, {enableHighAccuracy: true, timeout: 8000, maximumAge: 15000});
+}
+$('#btnGuardar').onclick = () => {
+  const p = proy(), prog = $('#inProg').value.trim();
+  if (!F.cod) { toast('Elegí una señal del catálogo'); return; }
+  if (F.cod !== 'PK' && isNaN(progNum(prog))) { toast('Falta el Km o no se entiende'); $('#inProg').focus(); return; }
+  if (F.cod === 'PK' && !$('#inVal').value.trim()) { toast('Poné el número de PK'); $('#inVal').focus(); return; }
+  const data = {prog, lado: F.lado, cod: F.cod, pic: sen(F.cod).pl ? F.pic : null, val: $('#inVal').value.trim(), ley: $('#inLey').value.trim(), est: F.est, med: $('#inMed').value.trim(), obs: $('#inObs').value.trim(), fotos: F.fotos};
+  let it;
+  if (F.edit) { it = p.items.find(i => i.id === F.edit); Object.assign(it, data); toast('Cambios guardados'); }
+  else { it = {id: uid(), t: Date.now(), lat: F.lat, lon: F.lon, ...data}; p.items.push(it); toast(`${F.cod} guardada en ${prog || 'PK ' + data.val}`); if ($('#gpsAuto').checked && !it.lat) pedirGps(it); }
+  DB.recientes = [F.cod, ...DB.recientes.filter(c => c !== F.cod)].slice(0, 12);
+  save(); renderRecent(); limpiar(true);
+};
+$('#btnCancel').onclick = () => limpiar(true);
+$('#btnBorrar').onclick = async () => {
+  const p = proy(), it = p.items.find(i => i.id === F.edit); if (!it) return;
+  if (!(await confirmar(`¿Borrar ${it.cod} en ${it.prog || 'PK ' + it.val}? No se puede deshacer.`))) return;
+  (it.fotos || []).forEach(fotoDel); p.items = p.items.filter(i => i !== it); save(); limpiar(true); toast('Señal borrada');
+};
+
+/* ---------- eventos del formulario ---------- */
+$('#inProg').oninput = progHint;
+$('#nud').onclick = e => { const d = e.target.dataset.d; if (!d) return; $('#inProg').value = progAdd($('#inProg').value, +d); progHint(); };
+$('#segLado').onclick = e => { const v = e.target.dataset.v; if (v) { F.lado = v; segSet('#segLado', v); } };
+let letNueva = false;
+$('#segEst').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.add) { abrirLetras(true); return; }
+  F.est = b.dataset.v; segSet('#segEst', F.est);
+};
+const letRow = (x = {l: '', d: ''}) => `<div class="lrow"><input type="text" maxlength="3" value="${esc(x.l)}" placeholder="Letra" style="text-transform:uppercase;text-align:center;font-weight:700"><input type="text" value="${esc(x.d)}" placeholder="Qué significa"><button class="danger" aria-label="Quitar">×</button></div>`;
+function abrirLetras(nueva) {
+  letNueva = nueva;
+  $('#letList').innerHTML = DB.letras.map(letRow).join('') + (nueva ? letRow() : '');
+  $('#dLet').showModal();
+  if (nueva) { const r = $('#letList').lastElementChild; r.scrollIntoView({block: 'nearest'}); r.querySelector('input').focus(); }
+}
+$('#btnLet').onclick = () => abrirLetras(false);
+$('#letAdd').onclick = () => { $('#letList').insertAdjacentHTML('beforeend', letRow()); $('#letList').lastElementChild.querySelector('input').focus(); };
+$('#letList').onclick = e => { if (e.target.matches('.danger')) e.target.parentElement.remove(); };
+$('#letOk').onclick = () => {
+  const out = [];
+  for (const r of $('#letList').children) { const [a, b] = r.querySelectorAll('input'); const l = a.value.trim().toUpperCase(); if (l && !out.some(x => x.l === l)) out.push({l, d: b.value.trim()}); }
+  const antes = new Set(DB.letras.map(x => x.l)), nueva = out.find(x => !antes.has(x.l));
+  DB.letras = out; save();
+  if (letNueva && nueva) F.est = nueva.l;
+  renderLetras(); $('#dLet').close(); toast(letNueva && nueva ? `Letra ${nueva.l} agregada y elegida` : 'Letras guardadas');
+};
+$('#inVal').oninput = renderSel;
+function elegirSenal(cod) {
+  const ant = F.cod; F.cod = cod; const s = sen(cod);
+  if (ant !== cod) { F.pic = null; if (!$('#inMed').value || $('#inMed').dataset.auto === '1') { $('#inMed').value = s.med || ''; $('#inMed').dataset.auto = '1'; } }
+  renderSel();
+}
+$('#inMed').oninput = () => { $('#inMed').dataset.auto = ''; };
+$('#recent').onclick = e => { const b = e.target.closest('button'); if (b) elegirSenal(b.dataset.c); };
+$('#tabla').onclick = e => { const g = e.target.closest('.sg'); if (!g) return; const it = proy().items.find(i => i.id === g.dataset.id); if (it) cargar(it); };
+$('#inFoto').onchange = async e => {
+  for (const f of e.target.files) {
+    try {
+      const img = await createImageBitmap(f), k = Math.min(1, 1280 / Math.max(img.width, img.height));
+      const cv = document.createElement('canvas'); cv.width = img.width * k; cv.height = img.height * k;
+      cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+      const id = 'f' + uid(); await fotoPut(id, cv.toDataURL('image/jpeg', 0.72)); F.fotos.push(id);
+    } catch (err) { toast('No se pudo leer la foto'); }
+  }
+  e.target.value = ''; renderFotos();
+};
+$('#thumbs').onclick = e => { const i = e.target.dataset.i; if (i === undefined) return; F.fotos.splice(+i, 1); renderFotos(); };
+
+/* ---------- catálogo ---------- */
+let catG = 'R', catFormas = null, catNomForma = '';
+/* ---------- reconocer la silueta dibujada ---------- */
+const FAM = {
+  circ: {formas: ['circ', 'oct'], nom: 'círculo → reglamentarias'},
+  tri: {formas: ['tri'], nom: 'triángulo → ceda el paso', extra: ['circ', 'oct']},
+  rombo: {formas: ['rombo', 'cruz'], nom: 'rombo → preventivas'},
+  recth: {formas: ['rect', 'rectazul', 'rectama', 'rectvio', 'rectnar', 'rectblanco', 'flecha', 'escudo'], nom: 'rectángulo horizontal → informativas y placas'},
+  rectv: {formas: ['veleta', 'chevron', 'delin', 'pk', 'rectv', 'escudo'], nom: 'rectángulo vertical → servicios, veletas y mojones'}
+};
+function hull(pts) {
+  pts = [...pts].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lo = [], up = [];
+  for (const p of pts) { while (lo.length > 1 && cr(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop(); lo.push(p); }
+  for (const p of pts.reverse()) { while (up.length > 1 && cr(up[up.length - 2], up[up.length - 1], p) <= 0) up.pop(); up.push(p); }
+  return lo.slice(0, -1).concat(up.slice(0, -1));
+}
+function reconocer(pts) {
+  if (pts.length < 8) return null;
+  const H = hull(pts); if (H.length < 3) return null;
+  let A = 0, P = 0;
+  H.forEach((p, i) => { const q = H[(i + 1) % H.length]; A += p[0] * q[1] - q[0] * p[1]; P += Math.hypot(q[0] - p[0], q[1] - p[1]); });
+  A = Math.abs(A) / 2;
+  const xs = H.map(p => p[0]), ys = H.map(p => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), w = x1 - x0, h = y1 - y0;
+  if (w < 15 || h < 15) return null;
+  const fill = A / (w * h), circ = 4 * Math.PI * A / (P * P);
+  const spanX = band => { const c = H.filter(band).map(p => p[0]); return c.length ? (Math.max(...c) - Math.min(...c)) / w : 0; };
+  const top = spanX(p => p[1] < y0 + h * 0.12), bot = spanX(p => p[1] > y1 - h * 0.12);
+  const lc = H.filter(p => p[0] < x0 + w * 0.12).map(p => p[1]), left = lc.length ? (Math.max(...lc) - Math.min(...lc)) / h : 0;
+  if (fill > 0.86 && top > 0.6 && bot > 0.6) return h / w > 1.25 ? 'rectv' : 'recth';
+  if (fill < 0.68 && (top > 0.45) !== (bot > 0.45)) return 'tri';
+  if (fill < 0.7 && top < 0.4 && bot < 0.4 && left < 0.4) return 'rombo';
+  if (circ > 0.8) return 'circ';
+  if (fill > 0.8) return h / w > 1.25 ? 'rectv' : 'recth';
+  return fill < 0.62 ? (top > 0.4 || bot > 0.4 ? 'tri' : 'rombo') : 'circ';
+}
+{
+  const cv = $('#pad'); let ctx, strokes = [], cur = null, timer;
+  const redraw = () => { if (!ctx) return; ctx.clearRect(0, 0, cv.width, cv.height); for (const s of strokes) { ctx.beginPath(); s.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.stroke(); } };
+  const fit = () => { const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1; cv.width = r.width * d; cv.height = r.height * d; ctx = cv.getContext('2d'); ctx.scale(d, d); ctx.lineWidth = 4; ctx.lineCap = ctx.lineJoin = 'round'; ctx.strokeStyle = getComputedStyle(document.body).color; redraw(); };
+  const pos = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  cv.addEventListener('pointerdown', e => { e.preventDefault(); if (!ctx) fit(); cv.setPointerCapture(e.pointerId); clearTimeout(timer); cur = [pos(e)]; strokes.push(cur); $('#padHint').style.display = 'none'; });
+  cv.addEventListener('pointermove', e => { if (!cur) return; for (const ev of (e.getCoalescedEvents ? e.getCoalescedEvents() : [e])) cur.push(pos(ev)); redraw(); });
+  const up = () => { if (!cur) return; cur = null; clearTimeout(timer); timer = setTimeout(() => {
+    const k = reconocer(strokes.flat());
+    if (!k) { $('#padRes').textContent = 'No reconocí la forma. Probá de nuevo, más grande.'; return; }
+    catFormas = [...FAM[k].formas, ...(FAM[k].extra || [])]; catNomForma = k; $('#catQ').value = '';
+    $('#padRes').textContent = 'Reconocí: ' + FAM[k].nom; renderCat();
+  }, 450); };
+  cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+  $('#padClr').onclick = () => { strokes = []; redraw(); $('#padHint').style.display = ''; $('#padRes').textContent = ''; catFormas = null; renderCat(); };
+  window.__padFit = () => { strokes = []; $('#padHint').style.display = ''; $('#padRes').textContent = ''; catFormas = null; requestAnimationFrame(fit); };
+  addEventListener('resize', () => { if ($('#dCat').open) fit(); });
+  window.__reconocer = reconocer;
+}
+function renderCat() {
+  const q = $('#catQ').value.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const gs = Object.keys(GRUPOS).filter(g => g !== 'X' || DB.custom.length);
+  $('#catTabs').innerHTML = gs.map(g => `<button data-g="${g}" aria-pressed="${!q && !catFormas && g === catG}">${GRUPOS[g]}</button>`).join('');
+  let list = catalogo().filter(s => q ? (s.cod + ' ' + s.nom).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(q) : catFormas ? catFormas.includes(s.forma) : s.g === catG);
+  if (catFormas && !q) { const pri = FAM[catNomForma].formas; const ix = f => { const i = pri.indexOf(f); return i < 0 ? 99 : i; }; list.sort((a, b) => ix(a.forma) - ix(b.forma)); }
+  $('#catGrid').innerHTML = list.map(s => `<button data-c="${esc(s.cod)}">${svgSen(s, '', 64)}<b>${esc(s.cod)}</b><span>${esc(s.nom)}</span></button>`).join('') || '<p class="hint">No hay señales con ese nombre. Podés crear una personalizada.</p>';
+}
+$('#btnSel').onclick = () => { catModo = 'senal'; catFormas = null; renderCat(); $('#catTit').textContent = 'Catálogo de señales'; $('#dCat').showModal(); window.__padFit(); };
+$('#catTabs').onclick = e => { const g = e.target.dataset.g; if (g) { catG = g; catFormas = null; $('#padRes').textContent = ''; $('#catQ').value = ''; renderCat(); } };
+$('#catQ').oninput = renderCat;
+let catModo = 'senal';
+$('#catGrid').onclick = e => { const b = e.target.closest('button'); if (!b) return; $('#dCat').close(); if (catModo === 'picto') { F.pic = b.dataset.c; renderSel(); } else elegirSenal(b.dataset.c); };
+$('#picElegir').onclick = () => { catModo = 'picto'; catFormas = null; renderCat(); $('#catTit').textContent = 'Elegí el pictograma'; $('#dCat').showModal(); window.__padFit(); };
+$('#picQuitar').onclick = () => { F.pic = null; renderSel(); };
+$('#btnNueva').onclick = () => { $('#cCod').value = $('#cNom').value = $('#cGli').value = ''; $('#dCustom').showModal(); };
+$('#cOk').onclick = () => {
+  const cod = $('#cCod').value.trim(); if (!cod) { toast('Poné un código'); return; }
+  DB.custom = DB.custom.filter(c => c.cod !== cod);
+  DB.custom.push({cod, nom: $('#cNom').value.trim() || cod, forma: $('#cForma').value, gli: $('#cGli').value.trim() || cod});
+  save(); $('#dCustom').close(); catG = 'X'; $('#dCat').close(); if (catModo === 'picto') { F.pic = cod; renderSel(); } else elegirSenal(cod); toast('Señal agregada al catálogo');
+};
+document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => b.closest('dialog').close());
+
+/* ---------- proyecto ---------- */
+const PF = {pNom: 'nombre', pRuta: 'ruta', pTramo: 'tramo', pFecha: 'fecha', pIni: 'desde', pFin: 'hasta', pEq: 'equipo', pProy: 'proy', pProyF: 'proyF', pSup: 'sup', pSupF: 'supF', pEje: 'eje', pEjeF: 'ejeF', pLic: 'lic', pLam: 'lam'};
+function abrirProy() { const p = proy(); for (const [id, k] of Object.entries(PF)) $('#' + id).value = p[k] ?? ''; $('#dProy').showModal(); }
+$('#btnProy').onclick = abrirProy;
+$('#pOk').onclick = () => { const p = proy(); for (const [id, k] of Object.entries(PF)) p[k] = $('#' + id).value.trim(); p.nombre = p.nombre || titulo(p); save(); renderProys(); renderTabla(); $('#dProy').close(); toast('Proyecto guardado'); };
+$('#pNuevo').onclick = () => { nuevoProyecto(); renderProys(); limpiar(false); abrirProy(); };
+$('#pDel').onclick = async () => {
+  const p = proy();
+  if (!(await confirmar(`¿Borrar el proyecto "${p.nombre}" con sus ${p.items.length} registros y fotos? Exportá un respaldo antes si lo vas a necesitar. No se puede deshacer.`))) return;
+  p.items.forEach(i => (i.fotos || []).forEach(fotoDel));
+  DB.proyectos = DB.proyectos.filter(x => x !== p); DB.actual = DB.proyectos[0]?.id; if (!DB.actual) nuevoProyecto();
+  save(); renderProys(); limpiar(false); $('#dProy').close();
+};
+$('#selProy').onchange = e => { DB.actual = e.target.value; save(); limpiar(false); };
+$('#pImp').onclick = () => $('#pImpF').click();
+$('#pImpF').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const j = JSON.parse(await f.text()); if (!j.proyecto || !Array.isArray(j.proyecto.items)) throw 0;
+    const p = j.proyecto; p.id = uid(); p.nombre += ' (importado)';
+    for (const [id, d] of Object.entries(j.fotos || {})) await fotoPut(id, d);
+    for (const c of j.custom || []) if (!DB.custom.some(x => x.cod === c.cod)) DB.custom.push(c);
+    DB.proyectos.push(p); DB.actual = p.id; save(); renderProys(); limpiar(false); $('#dProy').close(); toast('Proyecto importado');
+  } catch (err) { toast('Ese archivo no es un respaldo válido'); }
+  e.target.value = '';
+};
+
+/* ---------- exportar ---------- */
+const nomArch = (p, ext) => (titulo(p).replace(/[^\w\-. ]+/g, '').replace(/\s+/g, ' ').trim() || 'relevamiento') + '.' + ext;
+async function entregar(blob, nombre) {
+  const file = new File([blob], nombre, {type: blob.type});
+  if (navigator.canShare && navigator.canShare({files: [file]}) && matchMedia('(pointer:coarse)').matches) {
+    try { await navigator.share({files: [file], title: nombre}); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nombre; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+}
+$('#btnExp').onclick = () => $('#dExp').showModal();
+
+// Geometría de la lámina (mm, A4 vertical), copiada de la planilla de la DNV
+const G = {W: 210, H: 297, x0: 10, x1: 200, top: 10, hHead: 11, hRow: 16.5, rows: 14, cols: [10, 34, 51.5, 97.5, 143.5, 161, 200], tb: 255.5, tbH: 26};
+const HEADS = ['Km', 'lat.', 'Izquierda', 'Derecha', 'lat.', 'OBS.'];
+function paginar(p) { const r = filas(p), pg = []; for (let i = 0; i < Math.max(1, r.length); i += G.rows) pg.push(r.slice(i, i + G.rows)); return pg; }
+function cajaRotulo(p, lam) {
+  const L = G.x0, R = G.x1, T = G.tb, B = G.tb + G.tbH, M = 105, h = G.tbH / 6;
+  const lines = [[L, T, R, T], [L, B, R, B], [L, T, L, B], [R, T, R, B], [M, T, M, B]];
+  for (let i = 1; i < 6; i++) lines.push([L, T + h * i, M, T + h * i]);
+  lines.push([L + 24, T + h * 2, L + 24, B], [L + 48, T + h * 2, L + 48, B], [M, T + h * 4, R, T + h * 4], [M, T + h * 5, R, T + h * 5], [M + 46, T + h * 4, M + 46, B], [M + 70, T + h * 4, M + 70, B]);
+  const t = (x, y, s, txt, al = 'c', bold = false, color) => ({x, y, s, txt, al, bold, color});
+  const tit = titulo(p), cy = i => T + h * i + h / 2;
+  const txt = [t((L + M) / 2, cy(0), 3, 'Proyecto de Señalización Vertical'), t((L + M) / 2, cy(1), 3, tit), t(L + 36, cy(2), 2.2, 'Fecha'), t(L + 76, cy(2), 2.2, 'Nombre'),
+    t(L + 12, cy(3), 2.2, 'Proyecto'), t(L + 36, cy(3), 2.4, p.proyF || ''), t(L + 76, cy(3), 2.8, p.proy || ''),
+    t(L + 12, cy(4), 2.2, 'Supervisión'), t(L + 36, cy(4), 2.4, p.supF || ''), t(L + 76, cy(4), 2.8, p.sup || ''),
+    t(L + 12, cy(5), 2.2, 'Ejecución'), t(L + 36, cy(5), 2.4, p.ejeF || ''), t(L + 76, cy(5), 2.8, p.eje || '-'),
+    t((M + R) / 2 + 6, T + h * 1.3, 3.6, 'Ministerio de Transporte y Obras Públicas', 'c', true, '#1a3fd6'), t((M + R) / 2 + 6, T + h * 2.9, 3.6, 'División Seguridad en el Tránsito', 'c', true, '#1a3fd6'),
+    t(M + 23, cy(4), 2.2, 'Archivo'), t(M + 58, cy(4), 2.2, 'Lámina'), t(M + 82.5, cy(4), 2.2, 'Lic/OT'),
+    t(M + 23, cy(5), 2.8, tit), t(M + 58, cy(5), 2.8, String(lam).padStart(2, '0')), t(M + 82.5, cy(5), 2.8, p.lic || '')];
+  return {lines, txt, fill: [L, T, M - L, h * 2]};
+}
+// distribuye señales dentro de una celda; devuelve [{s, it, mir, x, y, sz, cap:{x,y,al}}]
+function layoutCelda(arr, col, y) {
+  // las señales van centradas en su casillero; si hay varias, repartidas parejo alrededor del centro
+  const [cx0, cx1] = [G.cols[col], G.cols[col + 1]], w = cx1 - cx0, n = arr.length; if (!n) return [];
+  const lat = col === 1 || col === 4, izq = col === 2, gap = 1.5;
+  const sz = Math.min(lat ? 12 : 13, (w - 3 - gap * (n - 1)) / n), mid = y + G.hRow / 2, cc = (cx0 + cx1) / 2;
+  const x0 = cc - (n * sz + (n - 1) * gap) / 2;
+  return arr.map(({it, mir}, i) => {
+    const s = sen(it.cod), m = mir && mirrorable(s), x = x0 + i * (sz + gap);
+    let cap = null;
+    if (n === 1 && it.ley && !lat) {
+      // el texto va al costado de afuera (izquierda en la columna Izquierda, derecha en Derecha), achicado si no entra
+      const lineas = it.ley.split('\n').slice(0, 3), libre = (w - sz) / 2 - 2.5, largo = Math.max(...lineas.map(l => l.length));
+      const h = Math.max(1.8, Math.min(3, libre / (largo * 0.62)));
+      cap = izq ? {x: x - 1.2, al: 'r', h} : {x: x + sz + 1.2, al: 'l', h};
+    }
+    return {s, it, m, x, y: mid - sz / 2, sz, cap, lat, pic: picDe(it)};
+  });
+}
+
+$('#xPdf').onclick = async () => {
+  const p = proy(); if (!window.jspdf) { toast('Falta la librería de PDF: abrí la app una vez con internet'); return; }
+  toast('Armando el PDF…');
+  const {jsPDF} = window.jspdf, doc = new jsPDF({unit: 'mm', format: 'a4'});
+  const pages = paginar(p); let lam = +p.lam || 1;
+  const T = (x, y, s, txt, al = 'c', bold = false, color = '#000') => { doc.setFont('helvetica', bold ? 'bold' : 'normal'); doc.setFontSize(s / 0.3528); doc.setTextColor(color); doc.text(String(txt), x, y, {align: al === 'c' ? 'center' : al === 'r' ? 'right' : 'left', baseline: 'middle'}); };
+  pages.forEach((rows, pi) => {
+    if (pi) doc.addPage();
+    doc.setLineWidth(0.3); doc.setDrawColor(0);
+    doc.setFillColor('#dcdcdc'); doc.rect(G.x0, G.top, G.x1 - G.x0, G.hHead, 'F');
+    const bottom = G.top + G.hHead + G.rows * G.hRow;
+    doc.rect(G.x0, G.top, G.x1 - G.x0, bottom - G.top);
+    G.cols.slice(1, -1).forEach(x => doc.line(x, G.top, x, bottom));
+    for (let i = 0; i <= G.rows; i++) doc.line(G.x0, G.top + G.hHead + i * G.hRow, G.x1, G.top + G.hHead + i * G.hRow);
+    HEADS.forEach((h, i) => T((G.cols[i] + G.cols[i + 1]) / 2, G.top + G.hHead / 2, 4.2, h));
+    rows.forEach((r, ri) => {
+      const y = G.top + G.hHead + ri * G.hRow, mid = y + G.hRow / 2;
+      if (r.pk) { T(G.x0 + 6, mid + 1, 3.6, 'PK ' + r.pk.val, 'l', false, '#1a3fd6'); if (r.pk.est) T(G.x0 + 17, mid - 2.5, 3, r.pk.est, 'l'); if (r.pk.obs) T(G.cols[5] + 2, mid, 2.8, r.pk.obs, 'l'); return; }
+      T(G.x0 + 4, mid, 3.4, r.prog, 'l');
+      [['LI', 1], ['I', 2], ['D', 3], ['LD', 4]].forEach(([k, col]) => layoutCelda(r[k], col, y).forEach(c => {
+        doc.addImage(pngSen(c.s, c.it.val, c.m, c.pic), 'PNG', c.x, c.y, c.sz, c.sz, undefined, 'FAST');
+        if (c.it.est) T(c.x + c.sz + 0.4, c.y + 1, 2.6, c.it.est, 'l');
+        if (c.cap) { const ls = c.it.ley.split('\n').slice(0, 3); ls.forEach((l, k) => T(c.cap.x, mid + (k - (ls.length - 1) / 2) * c.cap.h * 1.25, c.cap.h, l, c.cap.al)); }
+      }));
+      if (r.obs.length) { doc.setFont('helvetica', 'normal'); doc.setFontSize(2.9 / 0.3528); const ls = doc.splitTextToSize(r.obs.join('\n'), G.x1 - G.cols[5] - 3).slice(0, 4); ls.forEach((l, k) => T(G.cols[5] + 1.5, mid + (k - (ls.length - 1) / 2) * 3.4, 2.9, l, 'l')); }
+    });
+    const rb = cajaRotulo(p, lam++);
+    doc.setFillColor('#dcdcdc'); doc.rect(...rb.fill, 'F');
+    rb.lines.forEach(l => doc.line(...l));
+    rb.txt.forEach(t => T(t.x, t.y, t.s, t.txt, t.al, t.bold, t.color || '#000'));
+  });
+  if ($('#xFotos').checked) {
+    const fs = []; for (const it of [...p.items].sort((a, b) => itemNum(a) - itemNum(b))) for (const id of it.fotos || []) fs.push({it, id});
+    for (let i = 0; i < fs.length; i++) {
+      const d = await fotoGet(fs[i].id); if (!d) continue;
+      if (i % 2 === 0) { doc.addPage(); T(105, 14, 4.5, 'Anexo fotográfico · ' + titulo(p), 'c', true); }
+      const y0 = i % 2 === 0 ? 22 : 152, im = doc.getImageProperties(d), k = Math.min(180 / im.width, 118 / im.height);
+      doc.addImage(d, 'JPEG', 105 - im.width * k / 2, y0, im.width * k, im.height * k);
+      const it = fs[i].it;
+      T(105, y0 + im.height * k + 4, 3.2, `${it.prog} · ${LADOS[it.lado]} · ${it.cod} ${it.val || ''} ${it.ley ? '· ' + it.ley.replace(/\n/g, ' ') : ''}`.trim());
+    }
+  }
+  await entregar(doc.output('blob'), nomArch(p, 'pdf'));
+};
+
+/* ---------- CAD (DXF): ver dxf.js ---------- */
+$('#xDxf').onclick = () => window.exportarDXF();
+$('#xCsv').onclick = async () => {
+  const p = proy(), q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+  const rows = [['Km', 'Metros desde origen', 'Lado', 'Código', 'Señal', 'Valor', 'Pictograma', 'Texto/leyenda', 'Letra', 'Qué hacer', 'Medidas', 'Observaciones', 'Latitud', 'Longitud', 'Fotos']];
+  [...p.items].sort((a, b) => itemNum(a) - itemNum(b)).forEach(i => rows.push([i.cod === 'PK' ? 'PK ' + i.val : i.prog, i.cod === 'PK' ? '' : progNum(i.prog), i.cod === 'PK' ? '' : LADOS[i.lado], i.cod, sen(i.cod).nom, i.val, i.pic || '', i.ley, i.est, letDesc(i.est), i.med, i.obs, i.lat ?? '', i.lon ?? '', (i.fotos || []).length]));
+  await entregar(new Blob(['\ufeff' + rows.map(r => r.map(q).join(';')).join('\r\n')], {type: 'text/csv'}), nomArch(p, 'csv'));
+};
+$('#xJson').onclick = async () => {
+  const p = proy(), fotos = {};
+  for (const it of p.items) for (const id of it.fotos || []) { const d = await fotoGet(id); if (d) fotos[id] = d; }
+  const used = new Set(p.items.map(i => i.cod));
+  await entregar(new Blob([JSON.stringify({app: 'senalizacion', v: 1, proyecto: p, fotos, custom: DB.custom.filter(c => used.has(c.cod))})], {type: 'application/json'}), nomArch(p, 'json'));
+};
+
+/* ---------- arranque ---------- */
+segSet('#segLado', F.lado); renderLetras();
+idbOpen().then(() => { renderProys(); renderRecent(); limpiar(false); });
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+window.__app = {DB, progNum, filas, proy};
+window.APP = {proy, paginar, layoutCelda, cajaRotulo, G, HEADS, nomArch, entregar};
+}

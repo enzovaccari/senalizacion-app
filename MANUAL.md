@@ -1,0 +1,97 @@
+# Manual de uso · App de relevamiento de señalización
+
+La app reemplaza la planilla de papel. En ruta cargas cada señal en la tablet y en la oficina exportas las láminas listas en PDF y en CAD (DXF), con el mismo formato de siempre: Km · lat. · Izquierda · Derecha · lat. · OBS.
+
+Dirección de la app: [senalizacion-vertical.vercel.app](https://senalizacion-vertical.vercel.app)
+
+Lo que cargas queda guardado solo en esa tablet y funciona sin señal de internet.
+
+## 1. Instalarla en el iPad
+
+Se instala una sola vez desde Safari y después se abre como cualquier app.
+
+1. Abre [senalizacion-vertical.vercel.app](https://senalizacion-vertical.vercel.app) en **Safari** (no en Chrome).
+2. Toca **Compartir** (el cuadrado con la flecha hacia arriba).
+3. Toca **Agregar a inicio** (ícono del cuadradito con el +).
+4. Si aparece **Abrir como app web**, déjalo activado y toca **Agregar**.
+5. Abre la app desde el ícono amarillo **Señalización**, con internet la primera vez: así guarda todo lo que necesita para funcionar después sin señal.
+
+Usa siempre el ícono, no Safari: los datos quedan guardados dentro de la app instalada. Cuando haya una versión nueva, se actualiza sola al abrirla con internet y no se pierde nada de lo cargado.
+
+## 2. Crear el proyecto
+
+Cada tramo que relevas es un proyecto. Arriba, en la lista verde, eliges en cuál estás trabajando.
+
+1. Toca **Proyecto** (arriba a la derecha).
+2. Si es un tramo nuevo, toca **+ Nuevo proyecto**.
+3. Completa los datos:
+   - **Nombre corto:** el que ves en la lista, por ejemplo "R19 0-26 A".
+   - **Ruta, Desde, Hasta y Sufijo:** con esto se arma solo el título de las láminas, por ejemplo "Ruta 19 - 0k000 - 26k000 A".
+   - **Rótulo de las láminas:** nombre y fecha de Proyecto, Supervisión y Ejecución, y el Lic/OT.
+   - **Primera lámina:** déjala en 1 si la lámina 00 es una en planta que dibujan aparte.
+4. Toca **Guardar proyecto**.
+
+Puedes volver a esta pantalla cuando quieras para corregir el rótulo. Los cambios se aplican la próxima vez que exportes.
+
+## 3. Cargar una señal en ruta
+
+A la izquierda está el formulario y a la derecha se arma la planilla. Cada señal que guardas aparece en su fila, ordenada por Km.
+
+1. **Km:** escríbelo como en la planilla de papel, por ejemplo 13.250 o 13+1040. Con el Apple Pencil puedes escribirlo a mano en el campo y el iPad lo pasa a texto. Los botones −100 … +100 corrigen de a metros.
+2. **Lado:** lat. Izq, Izquierda, Ambos, Derecha o lat. Der.
+3. **Señal:** toca el recuadro y elige del catálogo. Para encontrarla rápido:
+   - dibuja la silueta en el recuadro punteado (círculo, rombo, triángulo o rectángulo) y el catálogo muestra solo esa familia;
+   - o escribe el código o el nombre en el buscador (P-24, curva, pare);
+   - o tócala en la fila de **usadas recientemente**, debajo del recuadro.
+4. **Valor en la señal:** lo que va dibujado adentro, por ejemplo 45 en una de velocidad o el número de ruta.
+5. **Medidas:** por ejemplo 1.80 x 0.90. Van a la columna OBS.
+6. **Texto junto a la señal:** lo que se escribe al costado, por ejemplo "4 Veletas" en una línea y "Alcantarilla" en la siguiente.
+7. **Qué hay que hacer:** la letra que va junto a la señal (N, T, R, P, CH).
+8. **Observaciones:** lo que va en la columna OBS., por ejemplo "Ajustar a demarcación".
+9. **Foto** (opcional): saca una o varias con la cámara.
+10. Toca **Guardar señal**.
+
+Después de guardar, el Km, el lado y la señal quedan cargados para la siguiente; solo cambias lo que haga falta. Con **GPS al guardar** activado, cada señal guarda también su ubicación.
+
+## 4. Casos especiales
+
+| Caso | Cómo se carga |
+| --- | --- |
+| Fila de PK (mojón) | Señal **PK** (en Especiales). En "Valor" va el número de PK y la letra al lado. El Km puede quedar vacío: la fila se ubica sola. |
+| Veletas a los dos lados | Señal **VEL**, lado **Ambos**. Sale en las dos columnas, en espejo. |
+| Señal sobre el camino lateral (ej. PARE) | Lado **lat. Izq** o **lat. Der**. Va a la columna lat. |
+| Varias señales en el mismo Km | Guárdalas una por una con el mismo Km. Quedan juntas en la misma fila. |
+| Señal de destino (cartel verde) | Señal **I-DIR**. Los destinos van en "Texto junto a la señal", uno por línea. |
+| Señal que no está en el catálogo | En el catálogo, **+ Señal personalizada**: le pones código, nombre y forma. Queda guardada para la próxima vez. |
+| Una letra nueva (ej. otra acción) | **Editar letras** o el botón **+ nueva** al final de las letras: escribes la letra y su significado, y queda elegida para esa señal. Queda guardada para las próximas. |
+
+## 5. Corregir o borrar
+
+1. En la planilla, toca la señal que quieres cambiar. Se marca en amarillo y sus datos vuelven al formulario.
+2. Cambia lo que haga falta y toca **Guardar cambios**.
+3. Para eliminarla, toca **Borrar** y confirma. No se puede deshacer.
+
+Si tocaste una señal por error y no quieres cambiarla, toca **Cancelar edición**.
+
+## 6. Exportar
+
+Toca **Exportar** (botón amarillo, arriba) y elige el formato. En el iPad se abre el menú de compartir: desde ahí lo guardas en Archivos o lo mandas por mail o WhatsApp.
+
+| Formato | Para qué sirve |
+| --- | --- |
+| PDF | Las láminas A4 con la planilla y el rótulo, listas para imprimir. Si hay fotos, van en un anexo al final (se puede desactivar). |
+| CAD (DXF) | Las mismas láminas en milímetros, una al lado de la otra. Se abre en AutoCAD. |
+| Excel (CSV) | La lista de señales en tabla, para contar cantidades o hacer cómputos. |
+| Respaldo (.json) | Todo el proyecto con fotos. Sirve para pasarlo a otra tablet (Proyecto → Importar respaldo) o guardar una copia. |
+
+En el DXF cada señal es un **bloque** con el nombre de su código (R-7, P-1a, VEL…). Si redefinen esos bloques con los dibujos de la DNV, se reemplazan todas las señales del plano de una vez. Las letras, los textos, la grilla y el rótulo van en capas separadas.
+
+## 7. Consejos y problemas frecuentes
+
+- **Haz un respaldo al terminar cada día de campo** (Exportar → Respaldo) y guárdalo en Drive o mándatelo por mail. Los datos viven solo en la tablet: si se borra la app o los datos de Safari, se pierden.
+- **No borres la app del iPad** ni los datos de sitios web en Ajustes → Safari mientras haya relevamientos sin exportar.
+- **"Falta la librería de PDF":** la app todavía no se abrió con internet. Conéctate, ábrela una vez y vuelve a exportar.
+- **"No entiendo ese Km":** usa el formato 13.250 o 13+1040, sin letras.
+- **El GPS dice "Sin GPS":** la señal se guardó igual. Revisa que el iPad tenga la ubicación activada para Safari.
+- **No reconoce la silueta:** dibújala más grande y cerrada, o busca la señal por código.
+- **Los dibujos de las señales son aproximados.** En el CAD se reemplazan por los bloques oficiales; si una señal se ve mal o falta en el catálogo, avísale a Claude en el chat del proyecto.
