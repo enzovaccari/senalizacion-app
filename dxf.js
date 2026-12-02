@@ -143,7 +143,7 @@ window.exportarDXF = async function () {
         const t = ascii(q.txt) || (q.s > 14 ? s.cod : '');
         if (!t) continue;
         const h = q.s * 0.7;
-        b('0', 'TEXT', '8', '0', '62', aci(q.fill), '7', 'DNV', '10', q.x, '20', -q.y - h / 2, '30', 0, '40', h, '1', t, '72', 1, '11', q.x, '21', -q.y - h / 2, '31', 0);
+        b('0', 'TEXT', '8', '0', '62', aci(q.fill), '7', estilo(q.f, q.bold), '10', q.x, '20', -q.y - h / 2, '30', 0, '40', h, '1', t, '72', 1, '11', q.x, '21', -q.y - h / 2, '31', 0);
         continue;
       }
       if (q.t === 'circ') {

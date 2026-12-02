@@ -160,8 +160,9 @@ function picto(cod, P, C) {
 function prims(s, val, mirror, picS, soloBase, lay) {
   if (s.d) {
     let P = decodificar(s).map(p => ({...p}));
-    if (s.cod === 'R-1') P.push({t: 'text', txt: 'PARE', x: 0, y: 0, s: 30, fill: COL.blanco, bold: true});
-    if (s.cod === 'R-2') { P.push({t: 'text', txt: 'CEDA EL', x: 0, y: -22, s: 11, fill: COL.negro, bold: true}); P.push({t: 'text', txt: 'PASO', x: 0, y: -9, s: 11, fill: COL.negro, bold: true}); }
+    // PARE y CEDA EL PASO siguen en Arial negrita (pedido del usuario); el resto de las señales usa la letra DNV
+    if (s.cod === 'R-1') P.push({t: 'text', txt: 'PARE', x: 0, y: 0, s: 30, fill: COL.blanco, bold: true, f: 'arial'});
+    if (s.cod === 'R-2') { P.push({t: 'text', txt: 'CEDA EL', x: 0, y: -22, s: 11, fill: COL.negro, bold: true, f: 'arial'}); P.push({t: 'text', txt: 'PASO', x: 0, y: -9, s: 11, fill: COL.negro, bold: true, f: 'arial'}); }
     if (!soloBase) {
       const ex = extras(s, val, picS, lay);
       if (ex.pic) P = P.concat(transformar(prims(ex.pic.s, '', !!ex.pic.s._esp), ex.pic.k, ex.pic.dx, ex.pic.dy));
