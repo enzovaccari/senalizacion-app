@@ -252,7 +252,9 @@ $('#inRot').oninput = () => { F.rot = normRot($('#inRot').value); renderSel(); }
 $('#btnEsp').onclick = () => { F.esp = !F.esp; renderSel(); };
 $('#oriReset').onclick = () => { F.rot = 0; F.esp = false; $('#inRot').value = 0; renderSel(); };
 // plantillas de informativas: las guardadas por el usuario primero, después los ejemplos del catálogo
-const plantillasInf = () => [...(DB.plantInf || []).map(p => ({...p, med: window.INF.medida(p.dis)})), ...(window.INF_PLANTILLAS || []).map(p => ({nom: nomPlantilla(p), med: p.med || window.INF.medida(p), dis: {fondo: p.fondo, el: p.el}}))];
+const plantillasInf = () => [...(DB.plantInf || []).map(p => ({...p, med: window.INF.medida(p.dis)})),
+  // pantallas cuadradas limpias para dibujar encima el movimiento (rotondas, empalmes)
+  {nom: 'Pantalla limpia verde', med: '2.40 x 2.40', dis: window.INF.nuevo('verde', 2.4, 2.4)}, {nom: 'Pantalla limpia azul', med: '2.40 x 2.40', dis: window.INF.nuevo('azul', 2.4, 2.4)}, ...(window.INF_PLANTILLAS || []).map(p => ({nom: nomPlantilla(p), med: p.med || window.INF.medida(p), dis: {fondo: p.fondo, el: p.el}}))];
 function nomPlantilla(p) {
   const t = p.el.find(e => e.t === 'txt'); if (t) return t.txt.split('\n')[0];
   const col = {verde: 'verde', azul: 'azul', blanco: 'blanca'}[p.fondo.color] || '';
