@@ -112,7 +112,7 @@ window.exportarDXF = async function () {
       const L = INF.LIB[e.cod]; if (!L) return;
       // bloque del elemento en sus unidades de catálogo (lado mayor 100), con los colores que le tocan sobre este fondo
       const base = {...e, x: 0, y: 0, tam: 100, rot: 0, esp: false, lbl: ''};
-      const nb = bname('INF_' + e.cod + (L.auto ? (tc === '#000000' ? '_N' : '_B') + (e.caja ? 'C' : '') : ''));
+      const nb = bname('INF_' + e.cod + (L.auto ? (tc === '#000000' ? '_N' : '_B') + (INF.conCaja(e) ? 'C' : '') : ''));
       if (!used.has(nb)) used.set(nb, {cod: nb, _prims: INF.primsElemento(base, f, 1)});
       const k = sc * (e.tam || 0.3) * K / 100, [ex, ey] = P(e.x * K, e.y * K);
       ent('INSERT', 'INF_ELEMENTOS', [['2', nb], ['10', OX + ex], ['20', Y(ey)], ['30', 0], ['41', (e.esp ? -1 : 1) * k], ['42', k], ['43', k], ['50', f3(-er)]]);
