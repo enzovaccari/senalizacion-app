@@ -233,7 +233,9 @@ function flecha(pts, w) {
   return {linea: [...pts.slice(0, Math.max(1, i)), [base[0] + ux * 0.5, base[1] + uy * 0.5]], tri: [tip, [base[0] - uy * hw, base[1] + ux * hw], [base[0] + uy * hw, base[1] - ux * hw]]};
 }
 const FONT = 'system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif';
-function svgSen(s, val, size = 56, mirror = false, picS = null, lay = null) {
+// medio lado del cuadro de dibujo: 52; si la señal va girada en ángulo no recto se agranda para que no se corte
+const SPAN = rot => (((+rot || 0) % 90 + 90) % 90) ? 148 : 104;
+function svgSen(s, val, size = 56, mirror = false, picS = null, lay = null, rot = 0) {
   const out = prims(s, val, mirror, picS, false, lay).map(p => {
     const st = `fill="${p.fill || 'none'}"${p.stroke ? ` stroke="${p.stroke}" stroke-width="${p.w || 1}" stroke-linejoin="round"` : ''}`;
     if (p.t === 'poly') return `<polygon points="${p.pts.map(q => q.join(',')).join(' ')}" ${st}/>`;
@@ -247,14 +249,15 @@ function svgSen(s, val, size = 56, mirror = false, picS = null, lay = null) {
     }
     return `<text x="${p.x}" y="${p.y}" font-size="${p.s}" fill="${p.fill}" font-weight="${p.bold ? 700 : 400}" text-anchor="middle" dominant-baseline="central" font-family='${(FUENTES[p.f] || {}).css || FONT}'>${esc(p.txt)}</text>`;
   }).join('');
-  return `<svg width="${size}" height="${size}" viewBox="-52 -52 104 104" aria-hidden="true">${out}</svg>`;
+  const S = SPAN(rot), g = +rot ? `<g transform="rotate(${+rot})">${out}</g>` : out;
+  return `<svg width="${size}" height="${size}" viewBox="${-S / 2} ${-S / 2} ${S} ${S}" aria-hidden="true">${g}</svg>`;
 }
 const pngCache = new Map();
-function pngSen(s, val, mirror, picS, lay) {
-  const k = s.cod + '|' + (val || '') + '|' + (mirror ? 1 : 0) + '|' + (picS ? picS.cod : '') + '|' + (lay ? JSON.stringify(lay) : '');
+function pngSen(s, val, mirror, picS, lay, rot = 0) {
+  const k = s.cod + '|' + (val || '') + '|' + (mirror ? 1 : 0) + '|' + (picS ? picS.cod : '') + '|' + (lay ? JSON.stringify(lay) : '') + '|' + (+rot || 0);
   if (pngCache.has(k)) return pngCache.get(k);
   const N = 480, cv = document.createElement('canvas'); cv.width = cv.height = N;
-  const c = cv.getContext('2d'); c.translate(N / 2, N / 2); c.scale(N / 104, N / 104); c.lineJoin = 'round';
+  const c = cv.getContext('2d'); c.translate(N / 2, N / 2); c.scale(N / SPAN(rot), N / SPAN(rot)); if (+rot) c.rotate(+rot * Math.PI / 180); c.lineJoin = 'round';
   const trazo = (pts, col, w) => { c.beginPath(); pts.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y)); c.strokeStyle = col; c.lineWidth = w; c.stroke(); };
   const relleno = (pts, col) => { c.beginPath(); pts.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y)); c.closePath(); c.fillStyle = col; c.fill(); };
   for (const p of prims(s, val, mirror, picS, false, lay)) {
@@ -273,23 +276,25 @@ function pngSen(s, val, mirror, picS, lay) {
 }
 // caja visible de la señal (en unidades del dibujo, -52..52), para que la planilla la ajuste a su casillero
 const cajaCache = new Map();
-function caja(s, val, mirror, picS, lay) {
-  const k = s.cod + '|' + (val || '') + '|' + (mirror ? 1 : 0) + '|' + (picS ? picS.cod : '') + '|' + (lay ? JSON.stringify(lay) : '');
+function caja(s, val, mirror, picS, lay, rot = 0) {
+  const k = s.cod + '|' + (val || '') + '|' + (mirror ? 1 : 0) + '|' + (picS ? picS.cod : '') + '|' + (lay ? JSON.stringify(lay) : '') + '|' + (+rot || 0);
+  const a = (+rot || 0) * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a);
   if (cajaCache.has(k)) return cajaCache.get(k);
   let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
-  const pt = (x, y, m = 0) => { x0 = Math.min(x0, x - m); y0 = Math.min(y0, y - m); x1 = Math.max(x1, x + m); y1 = Math.max(y1, y + m); };
+  const pt1 = (x, y) => { const X = x * ca - y * sa, Y = x * sa + y * ca; x0 = Math.min(x0, X); y0 = Math.min(y0, Y); x1 = Math.max(x1, X); y1 = Math.max(y1, Y); };
+  const pt = (x, y, m = 0) => { if (!m) return pt1(x, y); pt1(x - m, y - m); pt1(x + m, y - m); pt1(x - m, y + m); pt1(x + m, y + m); };
   for (const p of prims(s, val, mirror, picS, false, lay)) {
     const m = p.stroke ? (p.w || 1) / 2 : 0;
     if (p.pts) p.pts.forEach(([x, y]) => pt(x, y, m));
     if (p.rings) p.rings.forEach(r => r.forEach(([x, y]) => pt(x, y)));
     if (p.lines) p.lines.forEach(r => r.forEach(([x, y]) => pt(x, y, (p.w || 1) / 2)));
     if (p.t === 'line') { pt(p.x1, p.y1, m); pt(p.x2, p.y2, m); }
-    if (p.t === 'circ') { pt(p.x - p.r, p.y - p.r, m); pt(p.x + p.r, p.y + p.r, m); }
-    if (p.t === 'text') { const w = String(p.txt).length * p.s * 0.31; pt(p.x - w, p.y - p.s * 0.5); pt(p.x + w, p.y + p.s * 0.5); }
+    if (p.t === 'circ') { const X = p.x * ca - p.y * sa, Y = p.x * sa + p.y * ca, r = p.r + m; x0 = Math.min(x0, X - r); y0 = Math.min(y0, Y - r); x1 = Math.max(x1, X + r); y1 = Math.max(y1, Y + r); }
+    if (p.t === 'text') { const w = String(p.txt).length * p.s * 0.31; pt(p.x - w, p.y - p.s * 0.5); pt(p.x + w, p.y + p.s * 0.5); pt(p.x - w, p.y + p.s * 0.5); pt(p.x + w, p.y - p.s * 0.5); }
   }
   if (x0 > x1) { x0 = y0 = -50; x1 = y1 = 50; }
-  x0 = Math.max(x0, -52); y0 = Math.max(y0, -52); x1 = Math.min(x1, 52); y1 = Math.min(y1, 52);
+  const H = SPAN(rot) / 2; x0 = Math.max(x0, -H); y0 = Math.max(y0, -H); x1 = Math.min(x1, H); y1 = Math.min(y1, H);
   const r = {x0, y0, x1, y1, w: x1 - x0, h: y1 - y0}; cajaCache.set(k, r); return r;
 }
-window.DIBUJO = {COL, ACI, prims, flecha, svgSen, pngSen, extras, FUENTES, caja};
+window.DIBUJO = {COL, ACI, prims, flecha, svgSen, pngSen, extras, FUENTES, caja, SPAN};
 })();

@@ -58,6 +58,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 .recent button{flex:none;border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:4px;display:flex;flex-direction:column;align-items:center;font-size:11px;width:62px;min-height:62px}
 .big{width:100%;min-height:56px;border:0;border-radius:12px;background:var(--verde2);color:#fff;font-weight:700;font-size:18px;margin-top:14px}
 .ghost{border:1px solid var(--line);background:var(--bg);border-radius:10px;min-height:44px;padding:6px 12px;font-weight:600}
+.ghost[aria-pressed=true]{background:var(--verde2);border-color:var(--verde2);color:#fff}
 .danger{color:#fff;background:var(--rojo);border:0;border-radius:10px;min-height:44px;padding:6px 14px;font-weight:600}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .thumbs{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
@@ -163,6 +164,16 @@ dialog::backdrop{background:#0008}
     <div id="picRow" style="display:none">
       <label class="l">Pictograma encima (opcional)</label>
       <div class="row"><div class="row" id="picVis" style="flex:1;gap:8px;font-size:14px"></div><button class="ghost" id="picElegir">Elegir</button><button class="ghost" id="picQuitar">Quitar</button></div>
+    </div>
+    <div id="oriRow">
+      <label class="l" for="inRot">Girar / espejar</label>
+      <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center">
+        <button class="ghost" id="rotIzq" aria-label="Girar 90 grados a la izquierda">⟲ 90°</button>
+        <button class="ghost" id="rotDer" aria-label="Girar 90 grados a la derecha">⟳ 90°</button>
+        <input type="number" id="inRot" step="15" inputmode="decimal" style="width:84px" aria-label="Ángulo en grados"><span>°</span>
+        <button class="ghost" id="btnEsp" aria-pressed="false">⇋ Espejar</button>
+        <button class="ghost" id="oriReset">Normal</button>
+      </div>
     </div>
 
     <div class="two">

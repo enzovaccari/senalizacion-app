@@ -66,8 +66,10 @@ window.exportarDXF = async function () {
   let OX = 0;
   const Y = y => G.H - y; // DXF: y hacia arriba
   const L = (x1, y1, x2, y2, layer = 'GRILLA') => ent('LINE', layer, [['10', OX + x1], ['20', Y(y1)], ['30', 0], ['11', OX + x2], ['21', Y(y2)], ['31', 0]]);
-  const TX = (x, y, h, txt, al = 'l', layer = 'TEXTO', color, style) => {
+  const TX = (x, y, h, txt, al = 'l', layer = 'TEXTO', color, style, rot = 0) => {
     txt = ascii(txt); if (!txt) return;
+    // texto girado: centrado en el punto (alineación "Middle") y con el mismo giro que la señal
+    if (rot) { ent('TEXT', layer, [['10', OX + x], ['20', Y(y)], ['30', 0], ['40', h], ['1', txt], ['50', f3(-rot)], ...(style ? [['7', style]] : []), ['72', 4], ['11', OX + x], ['21', Y(y)], ['31', 0]], color); return; }
     const a = {l: 0, c: 1, r: 2}[al];
     ent('TEXT', layer, [['10', OX + x], ['20', Y(y) - h / 2], ['30', 0], ['40', h], ['1', txt], ...(style ? [['7', style]] : []), ...(a ? [['72', a], ['11', OX + x], ['21', Y(y) - h / 2], ['31', 0]] : [])], color);
   };
@@ -89,22 +91,25 @@ window.exportarDXF = async function () {
         // el valor (45, número de ruta, destinos) va dentro del bloque como texto aparte, así el bloque sirve para todas
         const conValor = !c.s.d && !!(c.it.val && !['PK', 'VEL', 'CHEV', 'E-DEL'].includes(c.s.cod));
         const bn = bname(c.s.cod); if (!used.has(bn)) used.set(bn, c.s);
-        const sc = c.sz / 104, cx = c.x + c.sz / 2, cy = c.y + c.sz / 2;
-        ent('INSERT', 'SENALES', [['2', bn], ['10', OX + cx], ['20', Y(cy)], ['30', 0], ['41', c.m ? -sc : sc], ['42', sc], ['43', sc], ['50', 0]]);
+        // la señal se dibuja con su centro en (cx, cy), escala sc, espejada y girada como en la planilla
+        const sc = c.k, cx = c.cx, cy = c.cy, rot = c.rot || 0, a = rot * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a);
+        const P = (dx, dy) => [cx + (dx * ca - dy * sa) * sc, cy + (dx * sa + dy * ca) * sc];   // punto del dibujo -> lámina
+        const sx = c.m ? -1 : 1;
+        ent('INSERT', 'SENALES', [['2', bn], ['10', OX + cx], ['20', Y(cy)], ['30', 0], ['41', sx * sc], ['42', sc], ['43', sc], ['50', f3(-rot)]]);
         if (c.s.d) {
           // señales del catálogo DNV: número, texto y pictograma van encima del bloque
           const ex = extras(c.s, c.it.val, c.pic, c.it.lay);
           if (ex.pic) {
             const pb = bname(ex.pic.s.cod); if (!used.has(pb)) used.set(pb, ex.pic.s);
-            const k = sc * ex.pic.k;
-            ent('INSERT', 'SENALES', [['2', pb], ['10', OX + cx + ex.pic.dx * sc], ['20', Y(cy + ex.pic.dy * sc)], ['30', 0], ['41', k], ['42', k], ['43', k], ['50', 0]]);
+            const k = sc * ex.pic.k, [px, py] = P(sx * ex.pic.dx, ex.pic.dy);
+            ent('INSERT', 'SENALES', [['2', pb], ['10', OX + px], ['20', Y(py)], ['30', 0], ['41', sx * k], ['42', k], ['43', k], ['50', f3(-rot)]]);
           }
-          ex.textos.forEach(t => TX(cx + t.x * sc, cy + t.y * sc, t.s * 0.72 * sc, t.txt, 'c', 'VALOR', aci(t.c || '#111111'), estilo(t.f, t.b)));
+          ex.textos.forEach(t => { const [tx, ty] = P(sx * t.x, t.y); TX(tx, ty, t.s * 0.72 * sc, t.txt, 'c', 'VALOR', aci(t.c || '#111111'), estilo(t.f, t.b), rot); });
         }
         if (conValor) {
-          const v = c.it.val.split('\n')[0];
-          const circ = c.s.forma === 'circ';
-          TX(cx, cy - (circ ? c.sz * 0.05 : 0), Math.min(c.sz * (circ ? 0.32 : 0.2), c.sz * 1.3 / Math.max(2, ascii(v).length)), v, 'c', 'VALOR', c.s.forma.startsWith('rect') && c.s.forma !== 'rectama' && c.s.forma !== 'rectblanco' ? 255 : 250);
+          const v = c.it.val.split('\n')[0], S = 104 * sc;
+          const circ = c.s.forma === 'circ', [tx, ty] = P(0, circ ? -104 * 0.05 : 0);
+          TX(tx, ty, Math.min(S * (circ ? 0.32 : 0.2), S * 1.3 / Math.max(2, ascii(v).length)), v, 'c', 'VALOR', c.s.forma.startsWith('rect') && c.s.forma !== 'rectama' && c.s.forma !== 'rectblanco' ? 255 : 250, undefined, rot);
         }
         if (c.it.est) TX(c.vx + c.vw + 0.4, c.vy + 1.2, 2.6, c.it.est, 'l', 'LETRAS', 1);
         if (c.cap) { const ls = c.it.ley.split('\n').slice(0, 3); ls.forEach((l, k2) => TX(c.cap.x, mid + (k2 - (ls.length - 1) / 2) * c.cap.h * 1.25, c.cap.h, l, c.cap.al)); }
