@@ -53,7 +53,7 @@ function progAdd(t, d) {
 const itemNum = it => it.cod === 'PK' ? (it.prog ? progNum(it.prog) : (+it.val || 0) * 1000) - 0.5 : progNum(it.prog);
 
 /* ---------- dibujo de señales: ver dibujos.js ---------- */
-const {svgSen, pngSen} = window.DIBUJO;
+const {svgSen, pngSen, caja} = window.DIBUJO;
 
 /* ---------- estado de la pantalla ---------- */
 const F = {lado: 'D', est: 'N', cod: null, pic: null, fotos: [], lat: null, lon: null, edit: null};
@@ -373,21 +373,34 @@ function cajaRotulo(p, lam) {
 }
 // distribuye señales dentro de una celda; devuelve [{s, it, mir, x, y, sz, cap:{x,y,al}}]
 function layoutCelda(arr, col, y) {
-  // las señales van centradas en su casillero; si hay varias, repartidas parejo alrededor del centro
+  // cada señal se ajusta a su casillero según su forma real (rombo, círculo, pantalla ancha, placa alta…),
+  // centrada; si hay varias, repartidas parejo alrededor del centro
   const [cx0, cx1] = [G.cols[col], G.cols[col + 1]], w = cx1 - cx0, n = arr.length; if (!n) return [];
-  const lat = col === 1 || col === 4, izq = col === 2, gap = 1.5;
-  const sz = Math.min(lat ? 12 : 13, (w - 3 - gap * (n - 1)) / n), mid = y + G.hRow / 2, cc = (cx0 + cx1) / 2;
-  const x0 = cc - (n * sz + (n - 1) * gap) / 2;
-  return arr.map(({it, mir}, i) => {
-    const s = sen(it.cod), m = mir && mirrorable(s), x = x0 + i * (sz + gap);
+  const lat = col === 1 || col === 4, izq = col === 2, gap = 1.5, mid = y + G.hRow / 2, cc = (cx0 + cx1) / 2;
+  const hMax = G.hRow - 2.4;
+  const conCap = n === 1 && !lat && arr[0].it.ley;
+  const anchoUtil = (conCap ? w * 0.55 : w - 2) - gap * (n - 1);
+  const L = arr.map(({it, mir}) => {
+    const s = sen(it.cod), m = mir && mirrorable(s), pic = picDe(it), b = caja(s, it.val, m, pic, it.lay);
+    const extra = it.est ? 2.2 + 0.4 * it.est.length : 0;      // lugar para la letra de acción
+    return {s, it, m, pic, b, extra, k: Math.min(hMax / b.h, anchoUtil / b.w)};
+  });
+  const tot = () => L.reduce((a, c) => a + c.b.w * c.k + c.extra, 0);
+  const sobra = anchoUtil - tot();
+  if (sobra < 0) { const fijo = L.reduce((a, c) => a + c.extra, 0), f = Math.max(0.2, (anchoUtil - fijo) / (tot() - fijo)); L.forEach(c => c.k *= f); }
+  let x = cc - (tot() + gap * (n - 1)) / 2;
+  return L.map(c => {
+    const {s, it, m, pic, b, k} = c, vw = b.w * k, vh = b.h * k, vx = x, vy = mid - vh / 2;
+    x += vw + c.extra + gap;
+    const sz = 104 * k, sx = vx - (b.x0 + 52) * k, sy = vy - (b.y0 + 52) * k;
     let cap = null;
-    if (n === 1 && it.ley && !lat) {
+    if (conCap) {
       // el texto va al costado de afuera (izquierda en la columna Izquierda, derecha en Derecha), achicado si no entra
-      const lineas = it.ley.split('\n').slice(0, 3), libre = (w - sz) / 2 - 2.5, largo = Math.max(...lineas.map(l => l.length));
+      const lineas = it.ley.split('\n').slice(0, 3), libre = (izq ? vx - cx0 : cx1 - (vx + vw + c.extra)) - 2.5, largo = Math.max(...lineas.map(l => l.length));
       const h = Math.max(1.8, Math.min(3, libre / (largo * 0.62)));
-      cap = izq ? {x: x - 1.2, al: 'r', h} : {x: x + sz + 1.2, al: 'l', h};
+      cap = izq ? {x: vx - 1.2, al: 'r', h} : {x: vx + vw + 1.2 + c.extra, al: 'l', h};
     }
-    return {s, it, m, x, y: mid - sz / 2, sz, cap, lat, pic: picDe(it)};
+    return {s, it, m, x: sx, y: sy, sz, vx, vy, vw, vh, cap, lat, pic};
   });
 }
 
@@ -411,8 +424,8 @@ $('#xPdf').onclick = async () => {
       if (r.pk) { T(G.x0 + 6, mid + 1, 3.6, 'PK ' + r.pk.val, 'l', false, '#1a3fd6'); if (r.pk.est) T(G.x0 + 17, mid - 2.5, 3, r.pk.est, 'l'); if (r.pk.obs) T(G.cols[5] + 2, mid, 2.8, r.pk.obs, 'l'); return; }
       T(G.x0 + 4, mid, 3.4, r.prog, 'l');
       [['LI', 1], ['I', 2], ['D', 3], ['LD', 4]].forEach(([k, col]) => layoutCelda(r[k], col, y).forEach(c => {
-        doc.addImage(pngSen(c.s, c.it.val, c.m, c.pic), 'PNG', c.x, c.y, c.sz, c.sz, undefined, 'FAST');
-        if (c.it.est) T(c.x + c.sz + 0.4, c.y + 1, 2.6, c.it.est, 'l');
+        doc.addImage(pngSen(c.s, c.it.val, c.m, c.pic, c.it.lay), 'PNG', c.x, c.y, c.sz, c.sz, undefined, 'FAST');
+        if (c.it.est) T(c.vx + c.vw + 0.4, c.vy + 1.2, 2.6, c.it.est, 'l');
         if (c.cap) { const ls = c.it.ley.split('\n').slice(0, 3); ls.forEach((l, k) => T(c.cap.x, mid + (k - (ls.length - 1) / 2) * c.cap.h * 1.25, c.cap.h, l, c.cap.al)); }
       }));
       if (r.obs.length) { doc.setFont('helvetica', 'normal'); doc.setFontSize(2.9 / 0.3528); const ls = doc.splitTextToSize(r.obs.join('\n'), G.x1 - G.cols[5] - 3).slice(0, 4); ls.forEach((l, k) => T(G.cols[5] + 1.5, mid + (k - (ls.length - 1) / 2) * 3.4, 2.9, l, 'l')); }

@@ -9,7 +9,7 @@ const aci = h => ACIX[String(h || '').toLowerCase()] || 250;
 let earcut = null;
 async function cargarEarcut() {
   if (earcut) return earcut;
-  try { const m = await import('https://cdn.jsdelivr.net/npm/earcut@3.0.1/+esm'); earcut = m.default || m.earcut || m; } catch (e) { earcut = null; }
+  try { const m = await import('./earcut.js'); earcut = m.default || m.earcut || m; } catch (e) { earcut = null; }
   return earcut;
 }
 const dentroPol = ([x, y], r) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const [xi, yi] = r[i], [xj, yj] = r[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; };
@@ -106,7 +106,7 @@ window.exportarDXF = async function () {
           const circ = c.s.forma === 'circ';
           TX(cx, cy - (circ ? c.sz * 0.05 : 0), Math.min(c.sz * (circ ? 0.32 : 0.2), c.sz * 1.3 / Math.max(2, ascii(v).length)), v, 'c', 'VALOR', c.s.forma.startsWith('rect') && c.s.forma !== 'rectama' && c.s.forma !== 'rectblanco' ? 255 : 250);
         }
-        if (c.it.est) TX(c.x + c.sz + 0.4, c.y + 1, 2.6, c.it.est, 'l', 'LETRAS', 1);
+        if (c.it.est) TX(c.vx + c.vw + 0.4, c.vy + 1.2, 2.6, c.it.est, 'l', 'LETRAS', 1);
         if (c.cap) { const ls = c.it.ley.split('\n').slice(0, 3); ls.forEach((l, k2) => TX(c.cap.x, mid + (k2 - (ls.length - 1) / 2) * c.cap.h * 1.25, c.cap.h, l, c.cap.al)); }
       }));
       if (r.obs.length) r.obs.join(' · ').match(/.{1,21}(\s|$)|.{1,21}/g).slice(0, 4).forEach((l, k, a) => TX(G.cols[5] + 1.5, mid + (k - (a.length - 1) / 2) * 3.4, 2.9, l.trim(), 'l', 'OBS'));

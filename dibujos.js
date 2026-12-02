@@ -253,7 +253,7 @@ const pngCache = new Map();
 function pngSen(s, val, mirror, picS, lay) {
   const k = s.cod + '|' + (val || '') + '|' + (mirror ? 1 : 0) + '|' + (picS ? picS.cod : '') + '|' + (lay ? JSON.stringify(lay) : '');
   if (pngCache.has(k)) return pngCache.get(k);
-  const N = 240, cv = document.createElement('canvas'); cv.width = cv.height = N;
+  const N = 480, cv = document.createElement('canvas'); cv.width = cv.height = N;
   const c = cv.getContext('2d'); c.translate(N / 2, N / 2); c.scale(N / 104, N / 104); c.lineJoin = 'round';
   const trazo = (pts, col, w) => { c.beginPath(); pts.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y)); c.strokeStyle = col; c.lineWidth = w; c.stroke(); };
   const relleno = (pts, col) => { c.beginPath(); pts.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y)); c.closePath(); c.fillStyle = col; c.fill(); };
@@ -271,5 +271,25 @@ function pngSen(s, val, mirror, picS, lay) {
   }
   const d = cv.toDataURL('image/png'); pngCache.set(k, d); return d;
 }
-window.DIBUJO = {COL, ACI, prims, flecha, svgSen, pngSen, extras, FUENTES};
+// caja visible de la señal (en unidades del dibujo, -52..52), para que la planilla la ajuste a su casillero
+const cajaCache = new Map();
+function caja(s, val, mirror, picS, lay) {
+  const k = s.cod + '|' + (val || '') + '|' + (mirror ? 1 : 0) + '|' + (picS ? picS.cod : '') + '|' + (lay ? JSON.stringify(lay) : '');
+  if (cajaCache.has(k)) return cajaCache.get(k);
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  const pt = (x, y, m = 0) => { x0 = Math.min(x0, x - m); y0 = Math.min(y0, y - m); x1 = Math.max(x1, x + m); y1 = Math.max(y1, y + m); };
+  for (const p of prims(s, val, mirror, picS, false, lay)) {
+    const m = p.stroke ? (p.w || 1) / 2 : 0;
+    if (p.pts) p.pts.forEach(([x, y]) => pt(x, y, m));
+    if (p.rings) p.rings.forEach(r => r.forEach(([x, y]) => pt(x, y)));
+    if (p.lines) p.lines.forEach(r => r.forEach(([x, y]) => pt(x, y, (p.w || 1) / 2)));
+    if (p.t === 'line') { pt(p.x1, p.y1, m); pt(p.x2, p.y2, m); }
+    if (p.t === 'circ') { pt(p.x - p.r, p.y - p.r, m); pt(p.x + p.r, p.y + p.r, m); }
+    if (p.t === 'text') { const w = String(p.txt).length * p.s * 0.31; pt(p.x - w, p.y - p.s * 0.5); pt(p.x + w, p.y + p.s * 0.5); }
+  }
+  if (x0 > x1) { x0 = y0 = -50; x1 = y1 = 50; }
+  x0 = Math.max(x0, -52); y0 = Math.max(y0, -52); x1 = Math.min(x1, 52); y1 = Math.min(y1, 52);
+  const r = {x0, y0, x1, y1, w: x1 - x0, h: y1 - y0}; cajaCache.set(k, r); return r;
+}
+window.DIBUJO = {COL, ACI, prims, flecha, svgSen, pngSen, extras, FUENTES, caja};
 })();
