@@ -99,10 +99,12 @@ function filas(p) { // agrupa por progresiva: una fila por Km, como la planilla
     if (!r) { r = {key, prog: it.prog, pk: it.cod === 'PK' ? it : null, LI: [], I: [], D: [], LD: [], obs: []}; rows.push(r); }
     if (it.cod === 'PK') continue;
     if (it.lado === 'A') { r.I.push({it, mir: false}); r.D.push({it, mir: true}); } else r[it.lado].push({it, mir: it.lado === 'D' || it.lado === 'LD'});
-    const o = [it.med, it.obs].filter(Boolean).join(' · '); if (o && !r.obs.includes(o)) r.obs.push(o);
+    const o = [medEnObs(sen(it.cod)) ? it.med : '', it.obs].filter(Boolean).join(' · '); if (o && !r.obs.includes(o)) r.obs.push(o);
   }
   return rows;
 }
+// las medidas van a OBS. solo en pantallas rectangulares e informativas (en las demás la medida es la estándar)
+const medEnObs = s => ['E-PA', 'R-00', 'E-DE'].includes(s.cod) || ['I', 'S', 'X'].includes(s.g) || (s.g === 'E' && /^rect/.test(s.forma || ''));
 const mirrorable = s => ['veleta', 'chevron'].includes(s.forma) || ['CHEV', 'CHEV-C', 'VEL'].includes(s.cod);
 // espejo final: el automático por lado (veletas, chevrones) combinado con el que elige el usuario
 const espejo = (mir, s, it) => (!!mir && mirrorable(s)) !== (!!it.esp && !s.pl && puedeEspejar(s, null));
@@ -131,6 +133,7 @@ function renderSel() {
   b.innerHTML = svgSen(s, $('#inVal').value, 60, F.esp && !s.pl, picDe({cod: s.cod, pic: F.pic, esp: F.esp}), null, F.rot) + `<span><b>${esc(s.cod)}</b>${esc(s.nom)}${s.med ? `<small style="display:block;color:var(--mute)">${esc(s.med)}</small>` : ''}</span>`;
   $('#lblVal').textContent = s.cod === 'PK' ? 'Número de PK' : s.cod === 'VEL' ? 'Cantidad (va en el texto)' : s.cod === 'P-AM' ? 'Altura (ej. 4.20 m)' : s.var === 'num' ? 'Número / valor en la señal' : s.pl ? 'Texto en la señal (una o varias líneas)' : 'Valor en la señal';
   $('#picRow').style.display = s.pl ? '' : 'none';
+  $('label[for=inMed]').textContent = medEnObs(s) ? 'Medidas (van en OBS.)' : 'Medidas (no van en la planilla)';
   const vel = s.cod === 'VEL'; $('#velRow').style.display = vel ? '' : 'none'; $('#inVal').closest('div').style.visibility = vel ? 'hidden' : '';
   if (vel) segSet('#segVel', $('#inVal').value);
   $('#picVis').innerHTML = F.pic ? svgSen(sen(F.pic), '', 36) + `<span>${esc(F.pic)} · ${esc(sen(F.pic).nom)}</span>` : '<span>Ninguno</span>';
