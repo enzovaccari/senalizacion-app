@@ -69,6 +69,18 @@ Después de guardar, el Km, el lado y la señal quedan cargados para la siguient
 | Señal que no está en el catálogo | En el catálogo, **+ Señal personalizada**: le pones código, nombre y forma. Queda guardada para la próxima vez. |
 | Una letra nueva (ej. otra acción) | **Editar letras** o el botón **+ nueva** al final de las letras: escribes la letra y su significado, y queda elegida para esa señal. Queda guardada para las próximas. |
 
+## 4b. Señales informativas (editor)
+
+Las informativas se diseñan en el momento, con todo editable.
+
+1. En el catálogo, pestaña **Informativas**: elige **Nueva** (en blanco) o una de las plantillas (las tuyas primero, después los ejemplos del catálogo DNV). Se abre el editor.
+2. Arriba a la izquierda eliges **Color** (verde, azul o blanco), **Forma** (rectángulo, flecha a la derecha o a la izquierda, con recuadro para rutero) y **Medida** (2.40 x 2.40, 2.40 x 1.20, 1.80 x 0.90, 1.80 x 0.45, 0.90 x 0.30, 0.60 x 0.90 u otra a mano). El texto y las flechas cambian solos a blanco o negro según el fondo.
+3. Agregas lo que lleve: **+ Texto** (varios renglones con Enter, letra DNV y alto de letra), **+ Rutero** (le escribes el número), **+ Flecha**, **+ Pictograma** (pictogramas y partes de las señales de ejemplo), **+ Rotonda**, y **✎ Trazo de movimiento**: dibujas con el dedo o el lápiz el recorrido y queda la flecha prolija.
+4. Tocas un elemento para elegirlo: lo arrastras para moverlo, el **círculo** lo gira y el **cuadrado** lo agranda o achica. Abajo tienes más opciones: girar 90°, espejar, tamaño, centrar, duplicar, al frente/atrás y borrar. **Deshacer** vuelve atrás.
+5. **Listo** la deja en la señal. La medida va sola a OBS. Con **Guardar como plantilla** la reusas después en este u otro proyecto.
+
+En el CAD la informativa sale por partes para poder retocarla: el fondo, cada pictograma, flecha y rutero como bloque (capas INF_FONDO e INF_ELEMENTOS) y los textos y números de ruta como texto con la letra DNV (capa INF_TEXTO).
+
 ## 5. Corregir o borrar
 
 1. En la planilla, toca la señal que quieres cambiar. Se marca en amarillo y sus datos vuelven al formulario.
@@ -100,4 +112,4 @@ En el DXF cada señal es un **bloque** con el nombre de su código (R-7, P-1a, V
 - **"No entiendo ese Km":** usa el formato 13.250 o 13+1040, sin letras.
 - **El GPS dice "Sin GPS":** la señal se guardó igual. Revisa que el iPad tenga la ubicación activada para Safari.
 - **No reconoce la silueta:** dibújala más grande y cerrada, o busca la señal por código.
-- **Catálogo:** las preventivas y reglamentarias son los dibujos del catálogo CAD de la DNV. Las informativas todavía son aproximadas hasta cargar ese catálogo. Si una señal se ve mal o falta, avísale a Claude en el chat del proyecto.
+- **Catálogo:** las preventivas y reglamentarias son los dibujos del catálogo CAD de la DNV. Las informativas se arman en el editor con los elementos del catálogo de informativas. Si una señal se ve mal o falta, avísale a Claude en el chat del proyecto.
