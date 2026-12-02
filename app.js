@@ -29,7 +29,10 @@ const fotoDel = id => { if (idb) idb.transaction('f', 'readwrite').objectStore('
 // catálogo: primero las señales DNV (bloques del CAD del usuario); del catálogo anterior quedan las que no están ahí (informativas, servicios, PK, veletas…)
 const DNV = window.CATALOGO_DNV || [], codDNV = new Set(DNV.map(s => s.cod));
 const BASE = CATALOGO_BASE.map(([cod, nom, g, forma, gli]) => ({cod, nom, g, forma, gli})).filter(s => !codDNV.has(s.cod) && !(DNV.length && (s.g === 'R' || s.g === 'P')));
-const catalogo = () => [...DNV, ...BASE, ...DB.custom.map(c => ({...c, g: 'X'}))];
+// informativas: se diseñan en el editor (informativas.js); las informativas viejas del catálogo base quedan solo para proyectos anteriores
+const INF_SEN = {cod: 'INF', nom: 'Señal informativa (diseñar)', g: 'I', med: ''};
+const catalogo = () => [...DNV, INF_SEN, ...BASE, ...DB.custom.map(c => ({...c, g: 'X'}))];
+const catalogoLista = () => catalogo().filter(s => !(window.INF && s.g === 'I' && s.cod !== 'INF'));
 const sen = cod => catalogo().find(s => s.cod === cod) || {cod, nom: cod, g: 'X', forma: 'rect', gli: cod};
 
 /* ---------- progresivas ---------- */
@@ -60,7 +63,7 @@ const F = {lado: 'D', est: 'N', cod: null, pic: null, rot: 0, esp: false, fotos:
 // pictograma encima de una pantalla en blanco; "Espejar" en esas pantallas da vuelta solo el pictograma
 const picDe = it => { if (!it || !it.pic) return null; const ps = sen(it.pic); return it.esp && sen(it.cod).pl ? {...ps, _esp: true} : ps; };
 // "Espejar" es solo para pictogramas: las señales con texto o número no se espejan
-const TEXTO_FIJO = new Set(['E-DE', 'PK', 'VEL', 'R-1', 'R-2']);
+const TEXTO_FIJO = new Set(['E-DE', 'PK', 'VEL', 'R-1', 'R-2', 'INF']);
 const puedeEspejar = (s, pic) => s.pl ? !!pic : !(s.var === 'num' || TEXTO_FIJO.has(s.cod) || window.DIBUJO.prims(s, '', false).some(p => p.t === 'text'));
 const proy = () => DB.proyectos.find(p => p.id === DB.actual);
 function nuevoProyecto() {
@@ -125,14 +128,15 @@ function renderTabla() {
 }
 function renderSel() {
   const b = $('#btnSel');
-  if (!F.cod) { b.classList.remove('ok'); b.innerHTML = '<span>Tocá para elegir del catálogo</span>'; return; }
+  if (!F.cod) { b.classList.remove('ok'); b.innerHTML = '<span>Tocá para elegir del catálogo</span>'; $('#infRow').style.display = 'none'; return; }
   const s = sen(F.cod); b.classList.add('ok');
   const puede = puedeEspejar(s, F.pic); if (!puede) F.esp = false;
   $('#btnEsp').style.display = puede ? '' : 'none';
   $('#btnEsp').textContent = s.pl ? '⇋ Espejar pictograma' : '⇋ Espejar';
-  b.innerHTML = svgSen(s, $('#inVal').value, 60, F.esp && !s.pl, picDe({cod: s.cod, pic: F.pic, esp: F.esp}), null, F.rot) + `<span><b>${esc(s.cod)}</b>${esc(s.nom)}${s.med ? `<small style="display:block;color:var(--mute)">${esc(s.med)}</small>` : ''}</span>`;
+  b.innerHTML = svgSen(s, $('#inVal').value, 60, F.esp && !s.pl, picDe({cod: s.cod, pic: F.pic, esp: F.esp}), s.cod === 'INF' && F.dis ? {dis: F.dis} : null, F.rot) + `<span><b>${esc(s.cod)}</b>${esc(s.nom)}${s.med ? `<small style="display:block;color:var(--mute)">${esc(s.med)}</small>` : ''}</span>`;
   $('#lblVal').textContent = s.cod === 'PK' ? 'Número de PK' : s.cod === 'VEL' ? 'Cantidad (va en el texto)' : s.cod === 'P-AM' ? 'Altura (ej. 4.20 m)' : s.var === 'num' ? 'Número / valor en la señal' : s.pl ? 'Texto en la señal (una o varias líneas)' : 'Valor en la señal';
   $('#picRow').style.display = s.pl ? '' : 'none';
+  $('#infRow').style.display = s.cod === 'INF' ? '' : 'none';
   $('label[for=inMed]').textContent = medEnObs(s) ? 'Medidas (van en OBS.)' : 'Medidas (no van en la planilla)';
   const vel = s.cod === 'VEL'; $('#velRow').style.display = vel ? '' : 'none'; $('#inVal').closest('div').style.visibility = vel ? 'hidden' : '';
   if (vel) segSet('#segVel', $('#inVal').value);
@@ -157,7 +161,7 @@ function limpiar(mantener = true) {
   renderSel(); renderFotos(); renderTabla();
 }
 function cargar(it) {
-  F.edit = it.id; F.cod = it.cod; F.pic = it.pic || null; F.rot = normRot(it.rot); F.esp = !!it.esp; F.lado = it.lado; F.est = it.est; F.fotos = [...(it.fotos || [])]; F.lat = it.lat; F.lon = it.lon;
+  F.edit = it.id; F.cod = it.cod; F.pic = it.pic || null; F.dis = it.lay && it.lay.dis ? JSON.parse(JSON.stringify(it.lay.dis)) : null; F.rot = normRot(it.rot); F.esp = !!it.esp; F.lado = it.lado; F.est = it.est; F.fotos = [...(it.fotos || [])]; F.lat = it.lat; F.lon = it.lon;
   $('#inProg').value = it.prog || ''; $('#inVal').value = it.val || ''; $('#inLey').value = it.ley || ''; $('#inObs').value = it.obs || ''; $('#inMed').value = it.med || '';
   segSet('#segLado', F.lado); renderLetras();
   $('#gpsTxt').textContent = it.lat ? `GPS ${(+it.lat).toFixed(5)}, ${(+it.lon).toFixed(5)}` : '';
@@ -184,7 +188,7 @@ $('#btnGuardar').onclick = () => {
   if (!F.cod) { toast('Elegí una señal del catálogo'); return; }
   if (F.cod !== 'PK' && isNaN(progNum(prog))) { toast('Falta el Km o no se entiende'); $('#inProg').focus(); return; }
   if (F.cod === 'PK' && !$('#inVal').value.trim()) { toast('Poné el número de PK'); $('#inVal').focus(); return; }
-  const data = {prog, lado: F.lado, cod: F.cod, pic: sen(F.cod).pl ? F.pic : null, val: $('#inVal').value.trim(), ley: $('#inLey').value.trim(), est: F.est, med: $('#inMed').value.trim(), obs: $('#inObs').value.trim(), fotos: F.fotos, rot: normRot(F.rot), esp: !!F.esp};
+  const data = {prog, lado: F.lado, cod: F.cod, pic: sen(F.cod).pl ? F.pic : null, val: $('#inVal').value.trim(), ley: $('#inLey').value.trim(), est: F.est, med: $('#inMed').value.trim(), obs: $('#inObs').value.trim(), fotos: F.fotos, rot: normRot(F.rot), esp: !!F.esp, lay: F.cod === 'INF' && F.dis ? {dis: F.dis} : undefined};
   let it;
   if (F.edit) { it = p.items.find(i => i.id === F.edit); Object.assign(it, data); toast('Cambios guardados'); }
   else { it = {id: uid(), t: Date.now(), lat: F.lat, lon: F.lon, ...data}; p.items.push(it); toast(`${F.cod} guardada en ${prog || 'PK ' + data.val}`); if ($('#gpsAuto').checked && !it.lat) pedirGps(it); }
@@ -203,6 +207,13 @@ $('#inProg').oninput = progHint;
 $('#nud').onclick = e => { const d = e.target.dataset.d; if (!d) return; $('#inProg').value = progAdd($('#inProg').value, +d); progHint(); };
 // veletas de alcantarilla: 2 a +, 2 a − o las 4; el texto al costado se completa solo
 const VEL_TXT = {'2+': '2 Veletas a +\nAlcantarilla', '2-': '2 Veletas a -\nAlcantarilla', '4': '4 Veletas\nAlcantarilla'};
+$('#infDis').onclick = disenarInf;
+$('#infPlant').onclick = () => {
+  if (!F.dis) return;
+  const nom = prompt('Nombre de la plantilla (ej. "Destinos 2 renglones")', F.dis.el.find(e => e.t === 'txt')?.txt.split('\n')[0] || 'Mi plantilla');
+  if (!nom) return;
+  DB.plantInf = (DB.plantInf || []).filter(p => p.nom !== nom); DB.plantInf.unshift({nom, dis: JSON.parse(JSON.stringify(F.dis))}); save(); toast('Plantilla guardada: la encontrás en Informativas');
+};
 $('#segVel').onclick = e => {
   const v = e.target.closest('button')?.dataset.v; if (!v) return;
   $('#inVal').value = v; segSet('#segVel', v);
@@ -240,8 +251,21 @@ $('#rotDer').onclick = () => { F.rot = normRot(F.rot + 90); renderSel(); };
 $('#inRot').oninput = () => { F.rot = normRot($('#inRot').value); renderSel(); };
 $('#btnEsp').onclick = () => { F.esp = !F.esp; renderSel(); };
 $('#oriReset').onclick = () => { F.rot = 0; F.esp = false; $('#inRot').value = 0; renderSel(); };
+// plantillas de informativas: las guardadas por el usuario primero, después los ejemplos del catálogo
+const plantillasInf = () => [...(DB.plantInf || []).map(p => ({...p, med: window.INF.medida(p.dis)})), ...(window.INF_PLANTILLAS || []).map(p => ({nom: nomPlantilla(p), med: p.med || window.INF.medida(p), dis: {fondo: p.fondo, el: p.el}}))];
+function nomPlantilla(p) {
+  const t = p.el.find(e => e.t === 'txt'); if (t) return t.txt.split('\n')[0];
+  const col = {verde: 'verde', azul: 'azul', blanco: 'blanca'}[p.fondo.color] || '';
+  if (p.el.length) return 'Servicio ' + col;
+  return ({rect: 'Pantalla ', 'flecha-d': 'Flecha ', 'flecha-i': 'Flecha ', recuadro: 'Con recuadro '}[p.fondo.forma] || 'Pantalla ') + col;
+}
+window.INF_PROPIAS = () => DB.plantInf || [];
+window.INF_BORRAR_PROPIA = nom => { DB.plantInf = (DB.plantInf || []).filter(p => p.nom !== nom); save(); toast('Plantilla borrada'); };
+const medInf = () => { if (F.cod === 'INF' && F.dis && (!$('#inMed').value || $('#inMed').dataset.auto === '1')) { $('#inMed').value = window.INF.medida(F.dis); $('#inMed').dataset.auto = '1'; } };
+function disenarInf() { window.INF.abrirEditor(F.dis, d => { F.dis = d; medInf(); renderSel(); }); }
 function elegirSenal(cod) {
   const ant = F.cod; F.cod = cod; const s = sen(cod);
+  if (cod === 'INF' && !F.dis) { F.dis = window.INF.nuevo(); medInf(); renderSel(); disenarInf(); return; }
   if (cod === 'VEL' && ant !== cod && !VEL_TXT[$('#inVal').value]) { $('#inVal').value = '4'; if (!$('#inLey').value.trim()) $('#inLey').value = VEL_TXT['4']; }
   if (ant !== cod) { F.pic = null; if (!$('#inMed').value || $('#inMed').dataset.auto === '1') { $('#inMed').value = s.med || ''; $('#inMed').dataset.auto = '1'; } }
   renderSel();
@@ -323,15 +347,25 @@ function renderCat() {
   const q = $('#catQ').value.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   const gs = Object.keys(GRUPOS).filter(g => g !== 'X' || DB.custom.length);
   $('#catTabs').innerHTML = gs.map(g => `<button data-g="${g}" aria-pressed="${!q && !catFormas && g === catG}">${GRUPOS[g]}</button>`).join('');
-  let list = catalogo().filter(s => q ? (s.cod + ' ' + s.nom).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(q) : catFormas ? catFormas.includes(s.forma) : s.g === catG);
+  let list = catalogoLista().filter(s => q ? (s.cod + ' ' + s.nom).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(q) : catFormas ? catFormas.includes(s.forma) : s.g === catG);
   if (catFormas && !q) { const pri = FAM[catNomForma].formas; const ix = f => { const i = pri.indexOf(f); return i < 0 ? 99 : i; }; list.sort((a, b) => ix(a.forma) - ix(b.forma)); }
-  $('#catGrid').innerHTML = list.map(s => `<button data-c="${esc(s.cod)}">${svgSen(s, '', 64)}<b>${esc(s.cod)}</b><span>${esc(s.nom)}</span></button>`).join('') || '<p class="hint">No hay señales con ese nombre. Podés crear una personalizada.</p>';
+  let extra = '';
+  if (window.INF && catModo === 'senal' && !q && !catFormas && catG === 'I') {
+    // informativas: una en blanco, las plantillas propias y los ejemplos del catálogo DNV
+    const mini = d => svgSen(INF_SEN, '', 64, false, null, {dis: d});
+    extra = `<button data-c="INF">${mini(window.INF.nuevo())}<b>Nueva</b><span>Diseñar en blanco</span></button>` +
+      plantillasInf().map((p, i) => `<button data-tpl="${i}">${mini(p.dis)}<b>${esc(p.nom)}</b><span>${esc(p.med || '')}</span></button>`).join('');
+    list = [];
+  }
+  $('#catGrid').innerHTML = extra + list.map(s => `<button data-c="${esc(s.cod)}">${svgSen(s, '', 64)}<b>${esc(s.cod)}</b><span>${esc(s.nom)}</span></button>`).join('') || '<p class="hint">No hay señales con ese nombre. Podés crear una personalizada.</p>';
 }
 $('#btnSel').onclick = () => { catModo = 'senal'; catFormas = null; renderCat(); $('#catTit').textContent = 'Catálogo de señales'; $('#dCat').showModal(); window.__padFit(); };
 $('#catTabs').onclick = e => { const g = e.target.dataset.g; if (g) { catG = g; catFormas = null; $('#padRes').textContent = ''; $('#catQ').value = ''; renderCat(); } };
 $('#catQ').oninput = renderCat;
 let catModo = 'senal';
-$('#catGrid').onclick = e => { const b = e.target.closest('button'); if (!b) return; $('#dCat').close(); if (catModo === 'picto') { F.pic = b.dataset.c; renderSel(); } else elegirSenal(b.dataset.c); };
+$('#catGrid').onclick = e => { const b = e.target.closest('button'); if (!b) return; $('#dCat').close();
+  if (b.dataset.tpl != null) { const p = plantillasInf()[+b.dataset.tpl]; F.dis = JSON.parse(JSON.stringify(p.dis)); elegirSenal('INF'); medInf(); disenarInf(); return; }
+  if (b.dataset.c === 'INF' && catModo === 'senal') F.dis = null; if (catModo === 'picto') { F.pic = b.dataset.c; renderSel(); } else elegirSenal(b.dataset.c); };
 $('#picElegir').onclick = () => { catModo = 'picto'; catFormas = null; renderCat(); $('#catTit').textContent = 'Elegí el pictograma'; $('#dCat').showModal(); window.__padFit(); };
 $('#picQuitar').onclick = () => { F.pic = null; renderSel(); };
 $('#btnNueva').onclick = () => { $('#cCod').value = $('#cNom').value = $('#cGli').value = ''; $('#dCustom').showModal(); };

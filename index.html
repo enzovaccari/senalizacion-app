@@ -166,6 +166,9 @@ dialog::backdrop{background:#0008}
       <label class="l">Pictograma encima (opcional)</label>
       <div class="row"><div class="row" id="picVis" style="flex:1;gap:8px;font-size:14px"></div><button class="ghost" id="picElegir">Elegir</button><button class="ghost" id="picQuitar">Quitar</button></div>
     </div>
+    <div id="infRow" style="display:none">
+      <div class="row" style="gap:6px;flex-wrap:wrap"><button class="ghost" id="infDis" style="flex:1">✎ Diseñar / editar la señal</button><button class="ghost" id="infPlant">Guardar como plantilla</button></div>
+    </div>
     <div id="velRow" style="display:none">
       <label class="l">Veletas</label>
       <div class="seg" role="group" aria-label="Cantidad de veletas" id="segVel">
@@ -325,6 +328,8 @@ dialog::backdrop{background:#0008}
 <script src="catalogo.js"></script>
 <script src="dnv.js"></script>
 <script src="dibujos.js"></script>
+<script src="inf.js"></script>
+<script src="informativas.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
 <script src="app.js"></script>
 <script src="dxf.js"></script>

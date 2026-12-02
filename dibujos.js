@@ -158,6 +158,8 @@ function picto(cod, P, C) {
 }
 
 function prims(s, val, mirror, picS, soloBase, lay) {
+  if (s._prims) return s._prims.map(p => ({...p}));          // dibujo ya armado (partes de informativas en el CAD)
+  if (s.cod === 'INF') return window.INF ? window.INF.prims(lay && lay.dis) : [];   // señal informativa diseñada en el editor
   if (s.d) {
     let P = decodificar(s).map(p => ({...p}));
     // PARE y CEDA EL PASO siguen en Arial negrita (pedido del usuario); el resto de las señales usa la letra DNV
@@ -241,7 +243,13 @@ const peso = p => (p.bold && !(FUENTES[p.f || 'dnv'] || {}).sinNegrita) ? 700 : 
 // medio lado del cuadro de dibujo: 52; si la señal va girada en ángulo no recto se agranda para que no se corte
 const SPAN = rot => (((+rot || 0) % 90 + 90) % 90) ? 148 : 104;
 function svgSen(s, val, size = 56, mirror = false, picS = null, lay = null, rot = 0) {
-  const out = prims(s, val, mirror, picS, false, lay).map(p => {
+  const out = svgDe(prims(s, val, mirror, picS, false, lay));
+  const S = SPAN(rot), g = +rot ? `<g transform="rotate(${+rot})">${out}</g>` : out;
+  return `<svg width="${size}" height="${size}" viewBox="${-S / 2} ${-S / 2} ${S} ${S}" aria-hidden="true">${g}</svg>`;
+}
+// primitivas de dibujo -> elementos SVG
+function svgDe(P) {
+  return P.map(p => {
     const st = `fill="${p.fill || 'none'}"${p.stroke ? ` stroke="${p.stroke}" stroke-width="${p.w || 1}" stroke-linejoin="round"` : ''}`;
     if (p.t === 'poly') return `<polygon points="${p.pts.map(q => q.join(',')).join(' ')}" ${st}/>`;
     if (p.t === 'circ') return `<circle cx="${p.x}" cy="${p.y}" r="${p.r}" ${st}/>`;
@@ -252,10 +260,8 @@ function svgSen(s, val, size = 56, mirror = false, picS = null, lay = null, rot 
       const f = p.arrow ? flecha(p.pts, p.w) : {linea: p.pts};
       return `<polyline points="${f.linea.map(q => q.join(',')).join(' ')}" fill="none" stroke="${p.stroke}" stroke-width="${p.w}" stroke-linejoin="round"/>` + (f.tri ? `<polygon points="${f.tri.map(q => q.join(',')).join(' ')}" fill="${p.stroke}"/>` : '');
     }
-    return `<text x="${p.x}" y="${p.y}" font-size="${p.s}" fill="${p.fill}" font-weight="${peso(p)}" text-anchor="middle" dominant-baseline="central" font-family='${(FUENTES[p.f] || {}).css || FONT}'>${esc(p.txt)}</text>`;
+    return `<text${p.rot ? ` transform="rotate(${p.rot} ${p.x} ${p.y})"` : ''} x="${p.x}" y="${p.y}" font-size="${p.s}" fill="${p.fill}" font-weight="${peso(p)}" text-anchor="middle" dominant-baseline="central" font-family='${(FUENTES[p.f] || {}).css || FONT}'>${esc(p.txt)}</text>`;
   }).join('');
-  const S = SPAN(rot), g = +rot ? `<g transform="rotate(${+rot})">${out}</g>` : out;
-  return `<svg width="${size}" height="${size}" viewBox="${-S / 2} ${-S / 2} ${S} ${S}" aria-hidden="true">${g}</svg>`;
 }
 const pngCache = new Map();
 function pngSen(s, val, mirror, picS, lay, rot = 0) {
@@ -270,7 +276,7 @@ function pngSen(s, val, mirror, picS, lay, rot = 0) {
     if (p.t === 'pl') { p.lines.forEach(r => trazo(r, p.stroke, p.w)); continue; }
     if (p.t === 'line') { trazo([[p.x1, p.y1], [p.x2, p.y2]], p.stroke, p.w); continue; }
     if (p.t === 'path') { const f = p.arrow ? flecha(p.pts, p.w) : {linea: p.pts}; trazo(f.linea, p.stroke, p.w); if (f.tri) relleno(f.tri, p.stroke); continue; }
-    if (p.t === 'text') { c.fillStyle = p.fill; c.font = `${peso(p)} ${p.s}px ${(FUENTES[p.f] || {}).css || FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(p.txt, p.x, p.y); continue; }
+    if (p.t === 'text') { c.fillStyle = p.fill; c.font = `${peso(p)} ${p.s}px ${(FUENTES[p.f] || {}).css || FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; if (p.rot) { c.save(); c.translate(p.x, p.y); c.rotate(p.rot * Math.PI / 180); c.fillText(p.txt, 0, 0); c.restore(); } else c.fillText(p.txt, p.x, p.y); continue; }
     c.beginPath();
     if (p.t === 'poly') { p.pts.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y)); c.closePath(); }
     else c.arc(p.x, p.y, p.r, 0, Math.PI * 2);
@@ -301,5 +307,5 @@ function caja(s, val, mirror, picS, lay, rot = 0) {
   const H = SPAN(rot) / 2; x0 = Math.max(x0, -H); y0 = Math.max(y0, -H); x1 = Math.min(x1, H); y1 = Math.min(y1, H);
   const r = {x0, y0, x1, y1, w: x1 - x0, h: y1 - y0}; cajaCache.set(k, r); return r;
 }
-window.DIBUJO = {COL, ACI, prims, flecha, svgSen, pngSen, extras, FUENTES, caja, SPAN};
+window.DIBUJO = {COL, ACI, prims, flecha, svgSen, pngSen, extras, FUENTES, caja, SPAN, svgDe};
 })();

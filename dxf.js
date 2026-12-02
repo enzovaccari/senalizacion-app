@@ -5,7 +5,19 @@ const ascii = s => String(s).replace(/[^\x20-\x7e\xa0-\xff]/g, '').trim();
 const f3 = v => +(+v).toFixed(3);
 // color hex -> color de AutoCAD (ACI)
 const ACIX = {'#000000': 250, '#111111': 250, '#ffffff': 255, '#ffff00': 2, '#f8c800': 2, '#00ff00': 3, '#1f9e3a': 3, '#ff0000': 1, '#d0021b': 1, '#7fff00': 70, '#dfff7f': 61, '#3fff00': 80, '#1650b4': 5, '#6a2c91': 6, '#f07a00': 30, '#888888': 8};
-const aci = h => ACIX[String(h || '').toLowerCase()] || 250;
+// para los demás colores, el ACI más parecido (tabla de los 255 colores de AutoCAD)
+const ACI_RGB = 'ff0000ffff0000ff0000ffff0000ffff00ffffffff808080c0c0c0ff0000ff7f7fa50000a552527f00007f3f3f4c00004c2626260000261313ff3f00ff9f7fa52900a567527f1f007f4f3f4c13004c2f26260900261713ff7f00ffbf7fa55200a57c527f3f007f5f3f4c26004c3926261300261c13ffbf00ffdf7fa57c00a591527f5f007f6f3f4c39004c4226261c00262113ffff00ffff7fa5a500a5a5527f7f007f7f3f4c4c004c4c26262600262613bfff00dfff7f7ca50091a5525f7f006f7f3f394c00424c261c26002126137fff00bfff7f52a5007ca5523f7f005f7f3f264c00394c261326001c26133fff009fff7f29a50067a5521f7f004f7f3f134c002f4c2609260017261300ff007fff7f00a50052a552007f003f7f3f004c00264c2600260013261300ff3f7fff9f00a52952a567007f1f3f7f4f004c13264c2f00260913581700ff7f7fffbf00a55252a57c007f3f3f7f5f004c26264c3900261313581c00ffbf7fffdf00a57c52a591007f5f3f7f6f004c39264c4200261c13585800ffff7fffff00a5a552a5a5007f7f3f7f7f004c4c264c4c00262613585800bfff7fdfff007ca55291a5005f7f3f6f7f00394c26427e001c26135858007fff7fbfff0052a5527ca5003f7f3f5f7f00264c26397e001326131c58003fff7f9fff0029a55267a5001f7f3f4f7f00134c262f7e0009261317580000ff7f7fff0000a55252a500007f3f3f7f00004c26267e0000261313583f00ff9f7fff2900a56752a51f007f4f3f7f13004c2f267e0900261713587f00ffbf7fff5200a57c52a53f007f5f3f7f26004c39267e1300261c1358bf00ffdf7fff7c00a59152a55f007f6f3f7f39004c42264c1c0026581358ff00ffff7fffa500a5a552a57f007f7f3f7f4c004c4c264c260026581358ff00bfff7fdfa5007ca552917f005f7f3f6f4c00394c264226001c581358ff007fff7fbfa50052a5527c7f003f7f3f5f4c00264c263926001358131cff003fff7f9fa50029a552677f001f7f3f4f4c00134c262f260009581317000000656565666666999999ccccccffffff';
+const aciCerca = new Map();
+function aciMasParecido(h) {
+  if (aciCerca.has(h)) return aciCerca.get(h);
+  const m = /^#?([0-9a-f]{6})$/i.exec(h); if (!m) return 250;
+  const r = parseInt(m[1].slice(0, 2), 16), g = parseInt(m[1].slice(2, 4), 16), b = parseInt(m[1].slice(4, 6), 16);
+  let mejor = 250, md = 1e9;
+  for (let i = 0; i < 255; i++) { const R = parseInt(ACI_RGB.substr(i * 6, 2), 16), G = parseInt(ACI_RGB.substr(i * 6 + 2, 2), 16), B = parseInt(ACI_RGB.substr(i * 6 + 4, 2), 16); const d = (R - r) ** 2 + (G - g) ** 2 + (B - b) ** 2; if (d < md) { md = d; mejor = i + 1; } }
+  if (mejor === 7) mejor = 255;   // el 7 en AutoCAD cambia con el fondo: para blanco se usa el 255
+  aciCerca.set(h, mejor); return mejor;
+}
+const aci = h => { h = String(h || '').toLowerCase(); return ACIX[h] || (h ? aciMasParecido(h) : 250); };
 let earcut = null;
 async function cargarEarcut() {
   if (earcut) return earcut;
@@ -74,6 +86,42 @@ window.exportarDXF = async function () {
     ent('TEXT', layer, [['10', OX + x], ['20', Y(y) - h / 2], ['30', 0], ['40', h], ['1', txt], ...(style ? [['7', style]] : []), ...(a ? [['72', a], ['11', OX + x], ['21', Y(y) - h / 2], ['31', 0]] : [])], color);
   };
   const bname = cod => cod.toUpperCase().replace(/[^A-Z0-9_\-]/g, '_');
+  // señal informativa diseñada: va por partes sueltas para poder retocarla en el CAD
+  // (fondo, cada pictograma / flecha / rutero como bloque, textos y números de ruta como texto con la letra DNV)
+  const hash = s => { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36).toUpperCase(); };
+  const informativa = (c, sc, rot, P) => {
+    const dis = c.it.lay && c.it.lay.dis; if (!dis || !dis.fondo) return;
+    const INF = window.INF, f = dis.fondo, K = INF.escala(f), tc = INF.colorTexto(f);
+    const fb = 'INF_FONDO_' + hash(JSON.stringify(f));
+    if (!used.has(fb)) used.set(fb, {cod: fb, _prims: INF.primsFondo(f, K)});
+    const [fx, fy] = P(0, 0);
+    ent('INSERT', 'INF_FONDO', [['2', fb], ['10', OX + fx], ['20', Y(fy)], ['30', 0], ['41', sc], ['42', sc], ['43', sc], ['50', f3(-rot)]]);
+    dis.el.forEach(e => {
+      const er = rot + (e.rot || 0);
+      if (e.t === 'txt') {
+        const ls = String(e.txt || '').split('\n'), paso = e.h * K * 1.667, aa = (e.rot || 0) * Math.PI / 180;
+        ls.forEach((l, i) => { if (!l.trim()) return; const dy = (i - (ls.length - 1) / 2) * paso; const [tx, ty] = P(e.x * K - dy * Math.sin(aa), e.y * K + dy * Math.cos(aa)); TX(tx, ty, e.h * K * sc, l, 'c', 'INF_TEXTO', aci(e.c || tc), 'DNV', er || 0.0001); });
+        return;
+      }
+      if (e.t === 'tr' || e.t === 'circ') {
+        const nb = 'INF_' + (e.t === 'tr' ? 'TRAZO_' : 'ROTONDA_') + hash(JSON.stringify([e, tc]));
+        if (!used.has(nb)) used.set(nb, {cod: nb, _prims: INF.primsElemento(e, f, K)});
+        ent('INSERT', 'INF_ELEMENTOS', [['2', nb], ['10', OX + fx], ['20', Y(fy)], ['30', 0], ['41', sc], ['42', sc], ['43', sc], ['50', f3(-rot)]]);
+        return;
+      }
+      const L = INF.LIB[e.cod]; if (!L) return;
+      // bloque del elemento en sus unidades de catálogo (lado mayor 100), con los colores que le tocan sobre este fondo
+      const base = {...e, x: 0, y: 0, tam: 100, rot: 0, esp: false, lbl: ''};
+      const nb = bname('INF_' + e.cod + (L.auto ? (tc === '#000000' ? '_N' : '_B') + (e.caja ? 'C' : '') : ''));
+      if (!used.has(nb)) used.set(nb, {cod: nb, _prims: INF.primsElemento(base, f, 1)});
+      const k = sc * (e.tam || 0.3) * K / 100, [ex, ey] = P(e.x * K, e.y * K);
+      ent('INSERT', 'INF_ELEMENTOS', [['2', nb], ['10', OX + ex], ['20', Y(ey)], ['30', 0], ['41', (e.esp ? -1 : 1) * k], ['42', k], ['43', k], ['50', f3(-er)]]);
+      if (L.lbl && e.lbl) {
+        const T = INF.tf(e, K), [lx, ly] = T([L.lbl.x * (e.esp ? -1 : 1), L.lbl.y]), [tx, ty] = P(lx, ly);
+        TX(tx, ty, L.lbl.s * 0.7 * (e.tam || 0.3) * K / 100 * sc, String(e.lbl), 'c', 'INF_TEXTO', aci(tc), 'DNV', er || 0.0001);
+      }
+    });
+  };
   let lam = +p.lam || 1;
   pages.forEach((rows, pi) => {
     OX = pi * 230;
@@ -90,11 +138,12 @@ window.exportarDXF = async function () {
       [['LI', 1], ['I', 2], ['D', 3], ['LD', 4]].forEach(([k, col]) => layoutCelda(r[k], col, y).forEach(c => {
         // el valor (45, número de ruta, destinos) va dentro del bloque como texto aparte, así el bloque sirve para todas
         const conValor = !c.s.d && !!(c.it.val && !['PK', 'VEL', 'CHEV', 'E-DEL'].includes(c.s.cod));
-        const bn = bname(c.s.cod); if (!used.has(bn)) used.set(bn, c.s);
         // la señal se dibuja con su centro en (cx, cy), escala sc, espejada y girada como en la planilla
         const sc = c.k, cx = c.cx, cy = c.cy, rot = c.rot || 0, a = rot * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a);
         const P = (dx, dy) => [cx + (dx * ca - dy * sa) * sc, cy + (dx * sa + dy * ca) * sc];   // punto del dibujo -> lámina
         const sx = c.m ? -1 : 1;
+        if (c.s.cod === 'INF') { informativa(c, sc, rot, P); if (c.it.est) TX(c.vx + c.vw + 0.4, c.vy + 1.2, 2.6, c.it.est, 'l', 'LETRAS', 1); return; }
+        const bn = bname(c.s.cod); if (!used.has(bn)) used.set(bn, c.s);
         ent('INSERT', 'SENALES', [['2', bn], ['10', OX + cx], ['20', Y(cy)], ['30', 0], ['41', sx * sc], ['42', sc], ['43', sc], ['50', f3(-rot)]]);
         if (c.s.d) {
           // señales del catálogo DNV: número, texto y pictograma van encima del bloque
@@ -163,7 +212,7 @@ window.exportarDXF = async function () {
     }
     b('0', 'ENDBLK', '8', '0');
   }
-  const layers = [['0', 7], ['MARCO', 8], ['GRILLA', 7], ['TEXTO', 7], ['KM', 7], ['LETRAS', 1], ['VALOR', 7], ['OBS', 7], ['SENALES', 7], ['ROTULO', 7]];
+  const layers = [['0', 7], ['MARCO', 8], ['GRILLA', 7], ['TEXTO', 7], ['KM', 7], ['LETRAS', 1], ['VALOR', 7], ['OBS', 7], ['SENALES', 7], ['ROTULO', 7], ['INF_FONDO', 7], ['INF_ELEMENTOS', 7], ['INF_TEXTO', 7]];
   const H = ['0', 'SECTION', '2', 'HEADER', '9', '$ACADVER', '1', 'AC1009', '9', '$DWGCODEPAGE', '3', 'ANSI_1252', '9', '$INSBASE', '10', 0, '20', 0, '30', 0, '9', '$EXTMIN', '10', 0, '20', 0, '30', 0, '9', '$EXTMAX', '10', pages.length * 230, '20', G.H, '30', 0, '9', '$FILLMODE', '70', 1, '0', 'ENDSEC',
     '0', 'SECTION', '2', 'TABLES',
     '0', 'TABLE', '2', 'LTYPE', '70', 1, '0', 'LTYPE', '2', 'CONTINUOUS', '70', 0, '3', 'Solid line', '72', 65, '73', 0, '40', 0, '0', 'ENDTAB',
