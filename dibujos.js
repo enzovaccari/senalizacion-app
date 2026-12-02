@@ -62,6 +62,15 @@ function extras(s, val, picS, lay) {
   const [zw, zh] = ZONA[s.cod] || [56, 56];
   const lineas = v ? v.split('\n').slice(0, 4) : [];
   let top = -zh / 2, alto = zh;
+  if (picS && lineas.length && zw > zh * 1.5) {
+    // pantalla ancha: pictograma a la izquierda y texto a la derecha
+    const k = zh / 100, izq = -zw / 2, pw = zh;
+    out.pic = {s: picS, k, dx: izq + pw / 2, dy: 0};
+    const ancho = zw - pw - 4, cx = izq + pw + 4 + ancho / 2, largo = Math.max(...lineas.map(l => l.length));
+    const sz = Math.min(24, zh / (lineas.length * 1.15), ancho / (largo * 0.6));
+    lineas.forEach((l, i) => out.textos.push({txt: l, x: cx, y: (i - (lineas.length - 1) / 2) * sz * 1.15, s: sz}));
+    return out;
+  }
   if (picS) {
     const ph = lineas.length ? zh * 0.55 : zh, k = ph / 100;
     out.pic = {s: picS, k, dx: 0, dy: top + ph / 2};
