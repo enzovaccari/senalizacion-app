@@ -589,6 +589,9 @@ $('#xJson').onclick = async () => {
   await entregar(new Blob([JSON.stringify({app: 'senalizacion', v: 1, proyecto: p, fotos, custom: DB.custom.filter(c => used.has(c.cod))})], {type: 'application/json'}), nomArch(p, 'json'));
 };
 
+/* ---------- mapa (mapa.js) ---------- */
+$('#btnMapa').onclick = () => window.abrirMapa({proy, sen, svgSen, espejo, picDe, LADOS, save: () => { save(); renderTabla(); }, toast, cargar, editando: () => F.edit ? proy().items.find(i => i.id === F.edit) : null});
+
 /* ---------- arranque ---------- */
 segSet('#segLado', F.lado); renderLetras();
 idbOpen().then(() => { renderProys(); renderRecent(); limpiar(false); });
