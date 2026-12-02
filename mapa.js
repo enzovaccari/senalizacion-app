@@ -43,7 +43,7 @@ function dibujar(A) {
   p.items.filter(tieneGps).forEach(it => {
     const s = A.sen(it.cod), pk = it.cod === 'PK';
     const svg = A.svgSen(s, it.val, 34, A.espejo(false, s, it), A.picDe(it), it.lay, it.rot);
-    const icon = L.divIcon({className: 'mk', html: svg + `<b>${esc(pk ? 'PK ' + it.val : it.prog)}${it.est ? ' ' + esc(it.est) : ''}</b>`, iconSize: [34, 34], iconAnchor: [17, 17]});
+    const icon = L.divIcon({className: 'mk', html: svg + `<b>${esc(A.rotulo(it))}</b>`, iconSize: [34, 34], iconAnchor: [17, 17]});
     const m = L.marker([+it.lat, +it.lon], {icon, draggable: true, title: `${it.prog || ''} ${it.cod}`}).addTo(capa);
     const filas = [['Km', it.prog], ['Lado', A.LADOS[it.lado]], ['Señal', it.cod + ' — ' + s.nom], ['Valor', it.cod === 'INF' ? '' : it.val], ['Texto', it.ley], ['Qué hacer', it.est], ['Medidas', it.med], ['Obs.', it.obs]].filter(r => r[1]);
     m.bindPopup(() => `<div class="mpop"><table>${filas.map(([a, b]) => `<tr><td><b>${esc(a)}</b></td><td>${esc(b).replace(/\n/g, '<br>')}</td></tr>`).join('')}</table>

@@ -529,6 +529,8 @@ $('#xCsv').onclick = async () => {
   await entregar(new Blob(['\ufeff' + rows.map(r => r.map(q).join(';')).join('\r\n')], {type: 'text/csv'}), nomArch(p, 'csv'));
 };
 /* ---------- mapa: KMZ para Google Earth / My Maps ---------- */
+// rótulo en los mapas: Km, letra y, si la señal lleva medidas en OBS., las medidas
+const rotuloMapa = it => (it.cod === 'PK' ? 'PK ' + it.val : it.prog) + (it.est ? ' ' + it.est : '') + (it.med && medEnObs(sen(it.cod)) ? ' · ' + it.med : '');
 // zip sin comprimir (alcanza para un KMZ: KML + íconos PNG)
 const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
 const crc32 = b => { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
@@ -565,7 +567,7 @@ $('#xKmz').onclick = async () => {
     it._est = estilos.get(k);
   }
   const marca = it => {
-    const s = sen(it.cod), tit = (it.cod === 'PK' ? 'PK ' + it.val : it.prog) + (it.est ? ' ' + it.est : '');   // igual que en el mapa de la app: Km y letra
+    const s = sen(it.cod), tit = rotuloMapa(it);   // igual que en el mapa de la app
     const filas = [['Km', it.prog], ['Lado', LADOS[it.lado]], ['Señal', it.cod + ' — ' + s.nom], ['Valor', it.cod === 'INF' ? '' : it.val], ['Texto al costado', it.ley], ['Qué hacer', it.est ? it.est + ' — ' + letDesc(it.est) : ''], ['Medidas', it.med], ['Observaciones', it.obs]].filter(r => r[1]);
     return `<Placemark><name>${xml(tit)}</name><description><![CDATA[<table>${filas.map(([a, b]) => `<tr><td><b>${xml(a)}</b></td><td>${xml(b).replace(/\n/g, '<br>')}</td></tr>`).join('')}</table>]]></description><styleUrl>#${it._est}</styleUrl><Point><coordinates>${(+it.lon).toFixed(7)},${(+it.lat).toFixed(7)},0</coordinates></Point></Placemark>`;
   };
@@ -590,7 +592,7 @@ $('#xJson').onclick = async () => {
 };
 
 /* ---------- mapa (mapa.js) ---------- */
-$('#btnMapa').onclick = () => window.abrirMapa({proy, sen, svgSen, espejo, picDe, LADOS, save: () => { save(); renderTabla(); }, toast, cargar, editando: () => F.edit ? proy().items.find(i => i.id === F.edit) : null});
+$('#btnMapa').onclick = () => window.abrirMapa({proy, sen, svgSen, espejo, picDe, LADOS, rotulo: rotuloMapa, save: () => { save(); renderTabla(); }, toast, cargar, editando: () => F.edit ? proy().items.find(i => i.id === F.edit) : null});
 
 /* ---------- arranque ---------- */
 segSet('#segLado', F.lado); renderLetras();
