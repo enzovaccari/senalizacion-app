@@ -165,6 +165,12 @@ dialog::backdrop{background:#0008}
       <label class="l">Pictograma encima (opcional)</label>
       <div class="row"><div class="row" id="picVis" style="flex:1;gap:8px;font-size:14px"></div><button class="ghost" id="picElegir">Elegir</button><button class="ghost" id="picQuitar">Quitar</button></div>
     </div>
+    <div id="velRow" style="display:none">
+      <label class="l">Veletas</label>
+      <div class="seg" role="group" aria-label="Cantidad de veletas" id="segVel">
+        <button data-v="2+">2 a +</button><button data-v="2-">2 a −</button><button data-v="4">4 (a + y a −)</button>
+      </div>
+    </div>
     <div id="oriRow">
       <label class="l" for="inRot">Girar / espejar</label>
       <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center">

@@ -43,7 +43,7 @@ const FUENTES = {
   times: {nom: 'Times', css: '"Times New Roman", Times, serif', dxf: 'times.ttf', dxfb: 'timesbd.ttf'}
 };
 // zona útil donde va el pictograma o el texto en las señales en blanco
-const ZONA = {'P-00': [56, 56], 'P-00b': [56, 56], 'R-19': [58, 58], 'E-PA': [88, 40], 'R-00': [84, 44]};
+const ZONA = {'P-00': [56, 56], 'P-00b': [56, 56], 'R-19': [58, 58], 'E-PA': [88, 40], 'R-00': [84, 44], 'P-AM': [60, 34]};
 // partes variables que se dibujan encima del dibujo base: número, texto en varias líneas y pictograma chico
 function extras(s, val, picS, lay) {
   const out = {textos: [], pic: null};

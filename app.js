@@ -103,7 +103,7 @@ function filas(p) { // agrupa por progresiva: una fila por Km, como la planilla
   }
   return rows;
 }
-const mirrorable = s => ['veleta', 'chevron'].includes(s.forma) || s.cod === 'CHEV';
+const mirrorable = s => ['veleta', 'chevron'].includes(s.forma) || ['CHEV', 'CHEV-C', 'VEL'].includes(s.cod);
 // espejo final: el automático por lado (veletas, chevrones) combinado con el que elige el usuario
 const espejo = (mir, s, it) => (!!mir && mirrorable(s)) !== (!!it.esp && !s.pl && puedeEspejar(s, null));
 const normRot = r => { r = Math.round(+r || 0) % 360; return r < 0 ? r + 360 : r; };
@@ -129,8 +129,10 @@ function renderSel() {
   $('#btnEsp').style.display = puede ? '' : 'none';
   $('#btnEsp').textContent = s.pl ? '⇋ Espejar pictograma' : '⇋ Espejar';
   b.innerHTML = svgSen(s, $('#inVal').value, 60, F.esp && !s.pl, picDe({cod: s.cod, pic: F.pic, esp: F.esp}), null, F.rot) + `<span><b>${esc(s.cod)}</b>${esc(s.nom)}${s.med ? `<small style="display:block;color:var(--mute)">${esc(s.med)}</small>` : ''}</span>`;
-  $('#lblVal').textContent = s.cod === 'PK' ? 'Número de PK' : s.cod === 'VEL' ? 'Cantidad (va en el texto)' : s.var === 'num' ? 'Número / valor en la señal' : s.pl ? 'Texto en la señal (una o varias líneas)' : 'Valor en la señal';
+  $('#lblVal').textContent = s.cod === 'PK' ? 'Número de PK' : s.cod === 'VEL' ? 'Cantidad (va en el texto)' : s.cod === 'P-AM' ? 'Altura (ej. 4.20 m)' : s.var === 'num' ? 'Número / valor en la señal' : s.pl ? 'Texto en la señal (una o varias líneas)' : 'Valor en la señal';
   $('#picRow').style.display = s.pl ? '' : 'none';
+  const vel = s.cod === 'VEL'; $('#velRow').style.display = vel ? '' : 'none'; $('#inVal').closest('div').style.visibility = vel ? 'hidden' : '';
+  if (vel) segSet('#segVel', $('#inVal').value);
   $('#picVis').innerHTML = F.pic ? svgSen(sen(F.pic), '', 36) + `<span>${esc(F.pic)} · ${esc(sen(F.pic).nom)}</span>` : '<span>Ninguno</span>';
   $('#picQuitar').style.display = F.pic ? '' : 'none';
   if (document.activeElement !== $('#inRot')) $('#inRot').value = F.rot || 0;
@@ -196,6 +198,14 @@ $('#btnBorrar').onclick = async () => {
 /* ---------- eventos del formulario ---------- */
 $('#inProg').oninput = progHint;
 $('#nud').onclick = e => { const d = e.target.dataset.d; if (!d) return; $('#inProg').value = progAdd($('#inProg').value, +d); progHint(); };
+// veletas de alcantarilla: 2 a +, 2 a − o las 4; el texto al costado se completa solo
+const VEL_TXT = {'2+': '2 Veletas a +\nAlcantarilla', '2-': '2 Veletas a -\nAlcantarilla', '4': '4 Veletas\nAlcantarilla'};
+$('#segVel').onclick = e => {
+  const v = e.target.closest('button')?.dataset.v; if (!v) return;
+  $('#inVal').value = v; segSet('#segVel', v);
+  const ley = $('#inLey').value.trim(); if (!ley || Object.values(VEL_TXT).includes(ley)) $('#inLey').value = VEL_TXT[v];
+  renderSel();
+};
 $('#segLado').onclick = e => { const v = e.target.dataset.v; if (v) { F.lado = v; segSet('#segLado', v); } };
 let letNueva = false;
 $('#segEst').onclick = e => {
@@ -229,6 +239,7 @@ $('#btnEsp').onclick = () => { F.esp = !F.esp; renderSel(); };
 $('#oriReset').onclick = () => { F.rot = 0; F.esp = false; $('#inRot').value = 0; renderSel(); };
 function elegirSenal(cod) {
   const ant = F.cod; F.cod = cod; const s = sen(cod);
+  if (cod === 'VEL' && ant !== cod && !VEL_TXT[$('#inVal').value]) { $('#inVal').value = '4'; if (!$('#inLey').value.trim()) $('#inLey').value = VEL_TXT['4']; }
   if (ant !== cod) { F.pic = null; if (!$('#inMed').value || $('#inMed').dataset.auto === '1') { $('#inMed').value = s.med || ''; $('#inMed').dataset.auto = '1'; } }
   renderSel();
 }
@@ -396,7 +407,9 @@ function layoutCelda(arr, col, y) {
   const lat = col === 1 || col === 4, izq = col === 2, gap = 1.5, mid = y + G.hRow / 2, cc = (cx0 + cx1) / 2;
   const hMax = G.hRow - 2.4;
   const conCap = n === 1 && !lat && arr[0].it.ley;
-  const anchoUtil = (conCap ? w * 0.55 : w - 2) - gap * (n - 1);
+  // con leyenda al costado, la señal deja lugar para que el texto entre a un tamaño legible (2.2 mm)
+  const capNec = conCap ? Math.max(...arr[0].it.ley.split('\n').slice(0, 3).map(l => l.length)) * 0.62 * 2.2 + 2.5 : 0;
+  const anchoUtil = (conCap ? Math.max(w * 0.35, Math.min(w * 0.55, w - 2 * capNec)) : w - 2) - gap * (n - 1);
   const L = arr.map(({it, mir}) => {
     const s = sen(it.cod), m = espejo(mir, s, it), pic = picDe(it), rot = normRot(it.rot), b = caja(s, it.val, m, pic, it.lay, rot);
     const extra = it.est ? 2.2 + 0.4 * it.est.length : 0;      // lugar para la letra de acción
@@ -415,7 +428,7 @@ function layoutCelda(arr, col, y) {
     if (conCap) {
       // el texto va al costado de afuera (izquierda en la columna Izquierda, derecha en Derecha), achicado si no entra
       const lineas = it.ley.split('\n').slice(0, 3), libre = (izq ? vx - cx0 : cx1 - (vx + vw + c.extra)) - 2.5, largo = Math.max(...lineas.map(l => l.length));
-      const h = Math.max(1.8, Math.min(3, libre / (largo * 0.62)));
+      const h = Math.max(1.5, Math.min(3, libre / (largo * 0.62)));
       cap = izq ? {x: vx - 1.2, al: 'r', h} : {x: vx + vw + 1.2 + c.extra, al: 'l', h};
     }
     return {s, it, m, rot, k, cx, cy, x: sx, y: sy, sz, vx, vy, vw, vh, cap, lat, pic};
