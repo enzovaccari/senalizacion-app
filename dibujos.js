@@ -38,6 +38,8 @@ function decodificar(s) {
 }
 // fuentes para los textos que se agregan a las señales (en el CAD se usan las TrueType de Windows)
 const FUENTES = {
+  // letra de la norma DNV (dibujada por el usuario en CAD; archivo DNV.ttf): la de todas las señales
+  dnv: {nom: 'DNV', css: 'DNV, Arial, Helvetica, sans-serif', dxf: 'DNV.ttf', dxfb: 'DNV.ttf', sinNegrita: true},
   arial: {nom: 'Arial', css: 'Arial, Helvetica, sans-serif', dxf: 'arial.ttf', dxfb: 'arialbd.ttf'},
   cond: {nom: 'Condensada', css: '"Arial Narrow", "Avenir Next Condensed", "Roboto Condensed", "Helvetica Neue", Arial, sans-serif', dxf: 'arialn.ttf', dxfb: 'arialnb.ttf'},
   times: {nom: 'Times', css: '"Times New Roman", Times, serif', dxf: 'times.ttf', dxfb: 'timesbd.ttf'}
@@ -232,7 +234,9 @@ function flecha(pts, w) {
   const d = Math.hypot(tip[0] - base[0], tip[1] - base[1]) || 1, ux = (tip[0] - base[0]) / d, uy = (tip[1] - base[1]) / d;
   return {linea: [...pts.slice(0, Math.max(1, i)), [base[0] + ux * 0.5, base[1] + uy * 0.5]], tri: [tip, [base[0] - uy * hw, base[1] + ux * hw], [base[0] + uy * hw, base[1] - ux * hw]]};
 }
-const FONT = 'system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif';
+const FONT = FUENTES.dnv.css;
+// la letra DNV tiene un solo grosor: no se le aplica negrita
+const peso = p => (p.bold && !(FUENTES[p.f || 'dnv'] || {}).sinNegrita) ? 700 : 400;
 // medio lado del cuadro de dibujo: 52; si la señal va girada en ángulo no recto se agranda para que no se corte
 const SPAN = rot => (((+rot || 0) % 90 + 90) % 90) ? 148 : 104;
 function svgSen(s, val, size = 56, mirror = false, picS = null, lay = null, rot = 0) {
@@ -247,7 +251,7 @@ function svgSen(s, val, size = 56, mirror = false, picS = null, lay = null, rot 
       const f = p.arrow ? flecha(p.pts, p.w) : {linea: p.pts};
       return `<polyline points="${f.linea.map(q => q.join(',')).join(' ')}" fill="none" stroke="${p.stroke}" stroke-width="${p.w}" stroke-linejoin="round"/>` + (f.tri ? `<polygon points="${f.tri.map(q => q.join(',')).join(' ')}" fill="${p.stroke}"/>` : '');
     }
-    return `<text x="${p.x}" y="${p.y}" font-size="${p.s}" fill="${p.fill}" font-weight="${p.bold ? 700 : 400}" text-anchor="middle" dominant-baseline="central" font-family='${(FUENTES[p.f] || {}).css || FONT}'>${esc(p.txt)}</text>`;
+    return `<text x="${p.x}" y="${p.y}" font-size="${p.s}" fill="${p.fill}" font-weight="${peso(p)}" text-anchor="middle" dominant-baseline="central" font-family='${(FUENTES[p.f] || {}).css || FONT}'>${esc(p.txt)}</text>`;
   }).join('');
   const S = SPAN(rot), g = +rot ? `<g transform="rotate(${+rot})">${out}</g>` : out;
   return `<svg width="${size}" height="${size}" viewBox="${-S / 2} ${-S / 2} ${S} ${S}" aria-hidden="true">${g}</svg>`;
@@ -265,7 +269,7 @@ function pngSen(s, val, mirror, picS, lay, rot = 0) {
     if (p.t === 'pl') { p.lines.forEach(r => trazo(r, p.stroke, p.w)); continue; }
     if (p.t === 'line') { trazo([[p.x1, p.y1], [p.x2, p.y2]], p.stroke, p.w); continue; }
     if (p.t === 'path') { const f = p.arrow ? flecha(p.pts, p.w) : {linea: p.pts}; trazo(f.linea, p.stroke, p.w); if (f.tri) relleno(f.tri, p.stroke); continue; }
-    if (p.t === 'text') { c.fillStyle = p.fill; c.font = `${p.bold ? 700 : 400} ${p.s}px ${(FUENTES[p.f] || {}).css || FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(p.txt, p.x, p.y); continue; }
+    if (p.t === 'text') { c.fillStyle = p.fill; c.font = `${peso(p)} ${p.s}px ${(FUENTES[p.f] || {}).css || FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(p.txt, p.x, p.y); continue; }
     c.beginPath();
     if (p.t === 'poly') { p.pts.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y)); c.closePath(); }
     else c.arc(p.x, p.y, p.r, 0, Math.PI * 2);

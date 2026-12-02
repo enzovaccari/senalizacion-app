@@ -441,6 +441,7 @@ function layoutCelda(arr, col, y) {
 $('#xPdf').onclick = async () => {
   const p = proy(); if (!window.jspdf) { toast('Falta la librería de PDF: abrí la app una vez con internet'); return; }
   toast('Armando el PDF…');
+  try { await document.fonts.load('20px DNV'); } catch (e) {}   // la letra DNV tiene que estar cargada antes de dibujar las señales
   const {jsPDF} = window.jspdf, doc = new jsPDF({unit: 'mm', format: 'a4'});
   const pages = paginar(p); let lam = +p.lam || 1;
   const T = (x, y, s, txt, al = 'c', bold = false, color = '#000') => { doc.setFont('helvetica', bold ? 'bold' : 'normal'); doc.setFontSize(s / 0.3528); doc.setTextColor(color); doc.text(String(txt), x, y, {align: al === 'c' ? 'center' : al === 'r' ? 'right' : 'left', baseline: 'middle'}); };
@@ -502,6 +503,8 @@ $('#xJson').onclick = async () => {
 segSet('#segLado', F.lado); renderLetras();
 idbOpen().then(() => { renderProys(); renderRecent(); limpiar(false); });
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+// cuando termina de cargar la letra DNV se redibujan la planilla y la señal elegida
+if (document.fonts) document.fonts.load('20px DNV').then(() => { renderTabla(); renderSel(); }).catch(() => {});
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 window.__app = {DB, progNum, filas, proy};
 window.APP = {proy, paginar, layoutCelda, cajaRotulo, G, HEADS, nomArch, entregar};
