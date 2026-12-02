@@ -162,7 +162,7 @@ window.exportarDXF = async function () {
     '0', 'SECTION', '2', 'TABLES',
     '0', 'TABLE', '2', 'LTYPE', '70', 1, '0', 'LTYPE', '2', 'CONTINUOUS', '70', 0, '3', 'Solid line', '72', 65, '73', 0, '40', 0, '0', 'ENDTAB',
     '0', 'TABLE', '2', 'LAYER', '70', layers.length, ...layers.flatMap(([n, c]) => ['0', 'LAYER', '2', n, '70', 0, '62', c, '6', 'CONTINUOUS']), '0', 'ENDTAB',
-    '0', 'TABLE', '2', 'STYLE', '70', 1 + Object.keys(FUENTES).length * 2, '0', 'STYLE', '2', 'STANDARD', '70', 0, '40', 0, '41', 1, '50', 0, '71', 0, '42', 2.5, '3', 'txt', '4', '',
+    '0', 'TABLE', '2', 'STYLE', '70', 1 + Object.keys(FUENTES).length * 2, '0', 'STYLE', '2', 'STANDARD', '70', 0, '40', 0, '41', 1, '50', 0, '71', 0, '42', 2.5, '3', 'arial.ttf', '4', '',
     ...Object.entries(FUENTES).flatMap(([k, f]) => [['', f.dxf], ['B', f.dxfb]].flatMap(([suf, arch]) => ['0', 'STYLE', '2', k.toUpperCase() + suf, '70', 0, '40', 0, '41', 1, '50', 0, '71', 0, '42', 2.5, '3', arch, '4', ''])), '0', 'ENDTAB',
     '0', 'ENDSEC', '0', 'SECTION', '2', 'BLOCKS'];
   const all = [...H, ...BL, '0', 'ENDSEC', '0', 'SECTION', '2', 'ENTITIES', ...E, '0', 'ENDSEC', '0', 'EOF'].map(String).join('\r\n') + '\r\n';
