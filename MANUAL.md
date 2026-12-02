@@ -43,13 +43,14 @@ A la izquierda está el formulario y a la derecha se arma la planilla. Cada señ
    - dibuja la silueta en el recuadro punteado (círculo, rombo, triángulo o rectángulo) y el catálogo muestra solo esa familia;
    - o escribe el código o el nombre en el buscador (P-24, curva, pare);
    - o tócala en la fila de **usadas recientemente**, debajo del recuadro.
-4. **Valor en la señal:** lo que va dibujado adentro, por ejemplo 45 en una de velocidad o el número de ruta.
-5. **Medidas:** por ejemplo 1.80 x 0.90. Van a la columna OBS.
-6. **Texto junto a la señal:** lo que se escribe al costado, por ejemplo "4 Veletas" en una línea y "Alcantarilla" en la siguiente.
-7. **Qué hay que hacer:** la letra que va junto a la señal (N, T, R, P, CH).
-8. **Observaciones:** lo que va en la columna OBS., por ejemplo "Ajustar a demarcación".
-9. **Foto** (opcional): saca una o varias con la cámara.
-10. Toca **Guardar señal**.
+4. **Valor en la señal:** lo que va dibujado adentro, por ejemplo 60 en una de velocidad, 18 t en una de peso, 4.20 m en la de altura máxima o el número de ruta.
+5. **Girar / espejar** (opcional): **⟲ 90°** y **⟳ 90°** giran de a un cuarto de vuelta; en el casillero de grados puedes poner cualquier ángulo (45, 30…). **⇋ Espejar** da vuelta el pictograma; no aparece en las señales con texto o número. **Normal** la deja como estaba. La vista previa muestra cómo queda, y así sale en el PDF y en el CAD.
+6. **Medidas:** por ejemplo 2.40 x 1.20. Solo van a la columna OBS. en las pantallas rectangulares, la placa "Días de escuela" y las informativas (el título del campo lo avisa). En rombos, circulares, chevrones y veletas la medida no sale en la planilla.
+7. **Texto junto a la señal:** lo que se escribe al costado, por ejemplo "4 Veletas" en una línea y "Alcantarilla" en la siguiente.
+8. **Qué hay que hacer:** la letra que va junto a la señal (N, T, R, P, CH).
+9. **Observaciones:** lo que va en la columna OBS., por ejemplo "Ajustar a demarcación".
+10. **Foto** (opcional): saca una o varias con la cámara.
+11. Toca **Guardar señal**.
 
 Después de guardar, el Km, el lado y la señal quedan cargados para la siguiente; solo cambias lo que haga falta. Con **GPS al guardar** activado, cada señal guarda también su ubicación.
 
@@ -58,7 +59,10 @@ Después de guardar, el Km, el lado y la señal quedan cargados para la siguient
 | Caso | Cómo se carga |
 | --- | --- |
 | Fila de PK (mojón) | Señal **PK** (en Especiales). En "Valor" va el número de PK y la letra al lado. El Km puede quedar vacío: la fila se ubica sola. |
-| Veletas a los dos lados | Señal **VEL**, lado **Ambos**. Sale en las dos columnas, en espejo. |
+| Veletas de alcantarilla | Señal **VEL** (Veletas de alcantarilla). Elige **2 a +**, **2 a −** o **4 (a + y a −)**: el texto al costado se completa solo. Con lado **Ambos** sale en las dos columnas, en espejo. Van sin medidas. |
+| Pantalla en blanco (amarilla o reglamentaria) | Señal **E-PA** (preventiva) o **R-00** (reglamentaria). Escribe el texto en "Texto en la señal" (una o varias líneas) y, si quieres, toca **Elegir** en "Pictograma encima" para agregar un pictograma: va a la izquierda y el texto a la derecha. |
+| Altura máxima | Señal **P-AM**. En "Altura" escribe la altura de ese lugar, por ejemplo 4.20 m: sale entre los dos triangulitos. |
+| Velocidad o peso máximo | Señales **R-19** y **R-17**: escribe el número de ese lugar. |
 | Señal sobre el camino lateral (ej. PARE) | Lado **lat. Izq** o **lat. Der**. Va a la columna lat. |
 | Varias señales en el mismo Km | Guárdalas una por una con el mismo Km. Quedan juntas en la misma fila. |
 | Señal de destino (cartel verde) | Señal **I-DIR**. Los destinos van en "Texto junto a la señal", uno por línea. |
@@ -84,7 +88,9 @@ Toca **Exportar** (botón amarillo, arriba) y elige el formato. En el iPad se ab
 | Excel (CSV) | La lista de señales en tabla, para contar cantidades o hacer cómputos. |
 | Respaldo (.json) | Todo el proyecto con fotos. Sirve para pasarlo a otra tablet (Proyecto → Importar respaldo) o guardar una copia. |
 
-En el DXF cada señal es un **bloque** con el nombre de su código (R-7, P-1a, VEL…). Si redefinen esos bloques con los dibujos de la DNV, se reemplazan todas las señales del plano de una vez. Las letras, los textos, la grilla y el rótulo van en capas separadas.
+Cada señal se ajusta a su casillero según su forma (rombo, círculo, pantalla ancha, placa alta) y queda centrada; si hay varias en el mismo casillero se reparten parejo.
+
+En el DXF cada señal es un **bloque** con el nombre de su código (R-7, P-1a, VEL…), dibujado igual que en el catálogo CAD de la DNV, girado y espejado como en la planilla. Los números y textos de las señales van como texto aparte (capa VALOR); las letras, la grilla y el rótulo van en capas separadas. Toda la planilla del CAD está en letra Arial.
 
 ## 7. Consejos y problemas frecuentes
 
@@ -94,4 +100,4 @@ En el DXF cada señal es un **bloque** con el nombre de su código (R-7, P-1a, V
 - **"No entiendo ese Km":** usa el formato 13.250 o 13+1040, sin letras.
 - **El GPS dice "Sin GPS":** la señal se guardó igual. Revisa que el iPad tenga la ubicación activada para Safari.
 - **No reconoce la silueta:** dibújala más grande y cerrada, o busca la señal por código.
-- **Los dibujos de las señales son aproximados.** En el CAD se reemplazan por los bloques oficiales; si una señal se ve mal o falta en el catálogo, avísale a Claude en el chat del proyecto.
+- **Catálogo:** las preventivas y reglamentarias son los dibujos del catálogo CAD de la DNV. Las informativas todavía son aproximadas hasta cargar ese catálogo. Si una señal se ve mal o falta, avísale a Claude en el chat del proyecto.
