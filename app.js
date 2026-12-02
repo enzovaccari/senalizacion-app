@@ -528,6 +528,60 @@ $('#xCsv').onclick = async () => {
   [...p.items].sort((a, b) => itemNum(a) - itemNum(b)).forEach(i => rows.push([i.cod === 'PK' ? 'PK ' + i.val : i.prog, i.cod === 'PK' ? '' : progNum(i.prog), i.cod === 'PK' ? '' : LADOS[i.lado], i.cod, sen(i.cod).nom, i.val, i.pic || '', i.ley, i.est, letDesc(i.est), i.med, i.obs, i.lat ?? '', i.lon ?? '', (i.fotos || []).length]));
   await entregar(new Blob(['\ufeff' + rows.map(r => r.map(q).join(';')).join('\r\n')], {type: 'text/csv'}), nomArch(p, 'csv'));
 };
+/* ---------- mapa: KMZ para Google Earth / My Maps ---------- */
+// zip sin comprimir (alcanza para un KMZ: KML + íconos PNG)
+const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+const crc32 = b => { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+function zip(archivos) {
+  const enc = new TextEncoder(), partes = [], central = []; let off = 0;
+  for (const [nombre, datos] of archivos) {
+    const n = enc.encode(nombre), d = typeof datos === 'string' ? enc.encode(datos) : datos, c = crc32(d);
+    const h = new DataView(new ArrayBuffer(30)); h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint32(14, c, true); h.setUint32(18, d.length, true); h.setUint32(22, d.length, true); h.setUint16(26, n.length, true);
+    partes.push(new Uint8Array(h.buffer), n, d);
+    const e = new DataView(new ArrayBuffer(46)); e.setUint32(0, 0x02014b50, true); e.setUint16(4, 20, true); e.setUint16(6, 20, true); e.setUint16(8, 0x0800, true); e.setUint32(16, c, true); e.setUint32(20, d.length, true); e.setUint32(24, d.length, true); e.setUint16(28, n.length, true); e.setUint32(42, off, true);
+    central.push(new Uint8Array(e.buffer), n); off += 30 + n.length + d.length;
+  }
+  const tam = central.reduce((a, x) => a + x.length, 0), f = new DataView(new ArrayBuffer(22));
+  f.setUint32(0, 0x06054b50, true); f.setUint16(8, archivos.length, true); f.setUint16(10, archivos.length, true); f.setUint32(12, tam, true); f.setUint32(16, off, true);
+  return new Blob([...partes, ...central, new Uint8Array(f.buffer)], {type: 'application/vnd.google-earth.kmz'});
+}
+async function icono(it) {
+  // dibujo de la señal achicado a 96 px, como en la planilla (girado y con su pictograma)
+  const s = sen(it.cod), img = new Image(); img.src = pngSen(s, it.val, espejo(false, s, it), picDe(it), it.lay, normRot(it.rot));
+  await img.decode();
+  const cv = document.createElement('canvas'); cv.width = cv.height = 96; cv.getContext('2d').drawImage(img, 0, 0, 96, 96);
+  const b = await new Promise(r => cv.toBlob(r, 'image/png')); return new Uint8Array(await b.arrayBuffer());
+}
+$('#xKmz').onclick = async () => {
+  const p = proy(), xml = v => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const con = p.items.filter(i => i.lat != null && i.lon != null && i.lat !== '' && !isNaN(+i.lat));
+  if (!con.length) { toast('Ninguna señal tiene ubicación GPS: activá "GPS al guardar" al cargarlas'); return; }
+  toast('Armando el mapa…');
+  try { await document.fonts.load('20px DNV'); } catch (e) {}
+  const archivos = [], estilos = new Map();
+  for (const it of con) {
+    const k = it.cod + '|' + (it.val || '') + '|' + (it.pic || '') + '|' + (it.rot || 0) + '|' + (it.esp ? 1 : 0) + '|' + (it.lay ? JSON.stringify(it.lay) : '');
+    if (!estilos.has(k)) { const n = 'i' + estilos.size; estilos.set(k, n); archivos.push(['iconos/' + n + '.png', await icono(it)]); }
+    it._est = estilos.get(k);
+  }
+  const marca = it => {
+    const s = sen(it.cod), tit = it.cod === 'PK' ? 'PK ' + it.val : `${it.prog} · ${it.cod}${it.val && it.cod !== 'INF' ? ' ' + it.val : ''}`;
+    const filas = [['Km', it.prog], ['Lado', LADOS[it.lado]], ['Señal', it.cod + ' — ' + s.nom], ['Valor', it.cod === 'INF' ? '' : it.val], ['Texto al costado', it.ley], ['Qué hacer', it.est ? it.est + ' — ' + letDesc(it.est) : ''], ['Medidas', it.med], ['Observaciones', it.obs]].filter(r => r[1]);
+    return `<Placemark><name>${xml(tit)}</name><description><![CDATA[<table>${filas.map(([a, b]) => `<tr><td><b>${xml(a)}</b></td><td>${xml(b).replace(/\n/g, '<br>')}</td></tr>`).join('')}</table>]]></description><styleUrl>#${it._est}</styleUrl><Point><coordinates>${(+it.lon).toFixed(7)},${(+it.lat).toFixed(7)},0</coordinates></Point></Placemark>`;
+  };
+  const orden = [...con].sort((a, b) => itemNum(a) - itemNum(b));
+  const pks = orden.filter(i => i.cod === 'PK'), sens = orden.filter(i => i.cod !== 'PK');
+  const kml = `<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>${xml(titulo(p))}</name>
+${[...estilos.values()].map(n => `<Style id="${n}"><IconStyle><scale>1.3</scale><Icon><href>iconos/${n}.png</href></Icon></IconStyle><LabelStyle><scale>0.7</scale></LabelStyle></Style>`).join('\n')}
+<Folder><name>Señales (${sens.length})</name>${sens.map(marca).join('\n')}</Folder>
+${pks.length ? `<Folder><name>Postes kilométricos (${pks.length})</name>${pks.map(marca).join('\n')}</Folder>` : ''}
+</Document></kml>`;
+  archivos.unshift(['doc.kml', kml]);
+  con.forEach(i => delete i._est);
+  await entregar(zip(archivos), nomArch(p, 'kmz'));
+  const sin = p.items.length - con.length; if (sin) setTimeout(() => toast(`${sin} señal(es) sin GPS no van en el mapa`), 1500);
+};
 $('#xJson').onclick = async () => {
   const p = proy(), fotos = {};
   for (const it of p.items) for (const id of it.fotos || []) { const d = await fotoGet(id); if (d) fotos[id] = d; }
