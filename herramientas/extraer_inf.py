@@ -212,6 +212,68 @@ for i in range(1, 35):
         if e.dxftype() in ('LWPOLYLINE', 'LINE') and b.size.x > 0.6 * fw: continue
         resto.append(e)
     if div is not None and forma == 'rect': forma = 'recuadro'
+    # rayas blancas: lo que queda sin pintar dentro del fondo (huecos y separaciones entre paneles del relleno)
+    rayas = []
+    if color in ('verde', 'azul'):
+        from shapely.geometry import Polygon as SP, box as sbox
+        from shapely.ops import unary_union
+        llenos = []
+        for e in otros:
+            if e.dxftype() != 'HATCH' or color_de(e) != color: continue
+            g = None
+            for pth in ezdxf.path.from_hatch(e):
+                pts = [(v.x, v.y) for v in pth.flattening(0.01)]
+                if len(pts) < 3: continue
+                pg = SP(pts).buffer(0)
+                g = pg if g is None else g.symmetric_difference(pg)
+            if g is not None: llenos.append(g)
+        if llenos:
+            cubierto = unary_union(llenos)
+            paneles = [g for g in getattr(cubierto, 'geoms', [cubierto]) if g.area > 0.01 * fw * fh]
+            lim = 0.08 * min(fw, fh); seg = []
+            for a_ in range(len(paneles)):
+                for b_ in range(a_ + 1, len(paneles)):
+                    A, B = paneles[a_].bounds, paneles[b_].bounds
+                    # uno al lado del otro (raya vertical)
+                    for P1, P2 in ((A, B), (B, A)):
+                        gx = P2[0] - P1[2]
+                        if 0 < gx < lim:
+                            y0, y1 = max(P1[1], P2[1]), min(P1[3], P2[3])
+                            if y1 - y0 > 0.2 * fh: seg.append(('v', (P1[2] + P2[0]) / 2, y0, y1, gx))
+                        gy = P2[1] - P1[3]
+                        if 0 < gy < lim:
+                            x0, x1 = max(P1[0], P2[0]), min(P1[2], P2[2])
+                            if x1 - x0 > 0.2 * fw: seg.append(('h', (P1[3] + P2[1]) / 2, x0, x1, gy))
+            # junto los tramos de una misma raya
+            seg.sort(key=lambda s: (s[0], round(s[1], 1), s[2]))
+            unidos = []
+            for s in seg:
+                if unidos and unidos[-1][0] == s[0] and abs(unidos[-1][1] - s[1]) < lim / 2 and s[2] <= unidos[-1][3] + lim:
+                    u_ = unidos[-1]; unidos[-1] = (u_[0], u_[1], min(u_[2], s[2]), max(u_[3], s[3]), max(u_[4], s[4]))
+                else: unidos.append(s)
+            ext = lim * 0.6   # las rayas llegan hasta el borde blanco
+            for d_, c_, a0, a1, g_ in unidos:
+                if d_ == 'v':
+                    a0 = FB.extmin.y + 0.0165 * w * u if a0 - FB.extmin.y < 2 * lim else a0 - ext * 0
+                    a1 = FB.extmax.y - 0.0165 * w * u if FB.extmax.y - a1 < 2 * lim else a1
+                    rayas.append({'t': 'ln', 'x': round((c_ - FB.center.x) / u, 3), 'y': round(-((a0 + a1) / 2 - FB.center.y) / u, 3), 'len': round((a1 - a0) / u, 3), 'w': round(g_ / u, 3), 'rot': 90})
+                else:
+                    a0 = FB.extmin.x + 0.0165 * w * u if a0 - FB.extmin.x < 2 * lim else a0
+                    a1 = FB.extmax.x - 0.0165 * w * u if FB.extmax.x - a1 < 2 * lim else a1
+                    rayas.append({'t': 'ln', 'x': round(((a0 + a1) / 2 - FB.center.x) / u, 3), 'y': round(-(c_ - FB.center.y) / u, 3), 'len': round((a1 - a0) / u, 3), 'w': round(g_ / u, 3), 'rot': 0})
+            # huecos dentro de los paneles (flechas, dibujos en blanco)
+            nh = 0
+            for pn in paneles:
+                for ring in pn.interiors:
+                    hp = SP(ring)
+                    if hp.area < 0.002 * fw * fh: continue
+                    bx = hp.bounds; size = max(bx[2] - bx[0], bx[3] - bx[1]); cx_, cy_ = (bx[0] + bx[2]) / 2, (bx[1] + bx[3]) / 2; kk = 100 / size
+                    if hp.area > 0.25 * fw * fh: continue   # el hueco del marco
+                    if any(rb and rb.extmin.x <= cx_ <= rb.extmax.x and rb.extmin.y <= cy_ <= rb.extmax.y for rb in (bs.get(id(e)) for e in resto if color_de(e) != color)): continue   # ya hay algo dibujado ahí
+                    cod = 'H%02d_%02d' % (i, nh); nh += 1
+                    lib[cod] = {'nom': 'Parte de ejemplo %d' % i, 'tipo': 'parte', 'auto': True, 'w': round((bx[2] - bx[0]) * kk, 1), 'h': round((bx[3] - bx[1]) * kk, 1),
+                                'items': [{'t': 'F', 'c': '#ffffff', 'r': [[[round((x - cx_) * kk, 2), round(-(y - cy_) * kk, 2)] for x, y in list(ring.coords)[:-1]]]}]}
+                    rayas.append({'t': 'g', 'cod': cod, 'x': round((cx_ - FB.center.x) / u, 3), 'y': round(-(cy_ - FB.center.y) / u, 3), 'tam': round(size / u, 3), 'rot': 0})
     fcx, fcy = FB.center.x, FB.center.y
     M = lambda x, y: [round((x - fcx) / u, 3), round(-(y - fcy) / u, 3)]
     elems = []
@@ -257,10 +319,11 @@ for i in range(1, 35):
         rot = round(t.dxf.rotation, 1) if t.dxftype() == 'TEXT' else 0
         x, y = M(cx, cy)
         elems.append({'t': 'txt', 'txt': s, 'x': x, 'y': y, 'h': round(th / u, 3), 'rot': -rot})
+    elems = rayas + elems
     fondo = {'color': color, 'forma': forma, 'w': w, 'h': h}
     if div is not None: fondo['div'] = div
     plantillas.append({'nom': 'Ejemplo %d' % i, 'fila': i, 'med': med or '', 'fondo': fondo, 'el': elems})
 
 json.dump({'lib': lib, 'plantillas': plantillas}, open(OUT, 'w'))
 print('lib', len(lib), 'plantillas', len(plantillas))
-for p in plantillas: print(p['fila'], p['fondo'], len(p['el']), [e.get('txt') or e.get('lbl') or e['cod'] for e in p['el']][:8])
+for p in plantillas: print(p['fila'], p['fondo'], len(p['el']), [e.get('txt') or e.get('lbl') or e.get('cod') or e['t'] for e in p['el']][:8])

@@ -32,7 +32,12 @@ function decodificar(cod) {
 
 // forma del fondo (en unidades u = m * K)
 function contorno(f, K) {
-  const w = f.w * K / 2, h = f.h * K / 2, p = Math.min(f.h * K / 2, w);
+  const w = f.w * K / 2, h = f.h * K / 2;
+  return [[-w, -h], [w, -h], [w, h], [-w, h]];
+}
+// borde de adentro: rectángulo, o en las de flecha con punta (como en el catálogo)
+function bordeInterior(f, K, d) {
+  const w = f.w * K / 2 - d, h = f.h * K / 2 - d, p = Math.min(h, w);
   if (f.forma === 'flecha-d') return [[-w, -h], [w - p, -h], [w, 0], [w - p, h], [-w, h]];
   if (f.forma === 'flecha-i') return [[-w + p, -h], [w, -h], [w, h], [-w + p, h], [-w, 0]];
   return [[-w, -h], [w, -h], [w, h], [-w, h]];
@@ -47,7 +52,7 @@ function primsFondo(f, K) {
   const P = [], c = colorFondo(f.color), tc = colorTexto(f), pts = contorno(f, K);
   P.push({t: 'poly', pts, fill: c, stroke: oscuro(c) ? null : '#000000', w: oscuro(c) ? 0 : 0.6});
   const d = Math.max(0.012, 0.0165 * f.w) * K, grueso = Math.max(0.008, 0.011 * f.w) * K;
-  P.push({t: 'poly', pts: achicar(pts, d), fill: null, stroke: tc, w: grueso});
+  P.push({t: 'poly', pts: bordeInterior(f, K, d), fill: null, stroke: tc, w: grueso});
   if (f.forma === 'recuadro' && f.div) { const x = -f.w * K / 2 + f.div * K, hh = f.h * K / 2 - d; P.push({t: 'line', x1: x, y1: -hh, x2: x, y2: hh, stroke: tc, w: grueso}); }
   return P;
 }
@@ -67,6 +72,11 @@ function primsElemento(e, f, K) {
   if (e.t === 'tr') {
     if (!e.pts || e.pts.length < 2) return P;
     P.push({t: 'path', pts: e.pts.map(([x, y]) => [x * K, y * K]), w: e.w * K, stroke: e.c || tc, arrow: e.punta !== false});
+    return P;
+  }
+  if (e.t === 'ln') {
+    const a = (e.rot || 0) * Math.PI / 180, dx = Math.cos(a) * e.len * K / 2, dy = Math.sin(a) * e.len * K / 2, x = e.x * K, y = e.y * K;
+    P.push({t: 'line', x1: x - dx, y1: y - dy, x2: x + dx, y2: y + dy, stroke: e.c || tc, w: e.w * K});
     return P;
   }
   if (e.t === 'circ') { P.push({t: 'circ', x: e.x * K, y: e.y * K, r: e.r * K, fill: e.c || '#ff7f00'}); return P; }
@@ -107,6 +117,7 @@ function cajaPrims(P) {
     if (p.rings) p.rings.forEach(r => r.forEach(([x, y]) => pt(x, y)));
     if (p.lines) p.lines.forEach(r => r.forEach(([x, y]) => pt(x, y)));
     if (p.t === 'circ') { pt(p.x - p.r, p.y - p.r); pt(p.x + p.r, p.y + p.r); }
+    if (p.t === 'line') { const w = p.w / 2 + 0.6; [[p.x1, p.y1], [p.x2, p.y2]].forEach(([x, y]) => { pt(x - w, y - w); pt(x + w, y + w); }); }
     if (p.t === 'path') { const w = p.w; p.pts.forEach(([x, y]) => { pt(x - w, y - w); pt(x + w, y + w); }); }
     if (p.t === 'text') { const w = String(p.txt).length * p.s * 0.29, h = p.s * 0.42, a = (p.rot || 0) * Math.PI / 180, c = Math.abs(Math.cos(a)), s = Math.abs(Math.sin(a)); const W = w * c + h * s, H = w * s + h * c; pt(p.x - W, p.y - H); pt(p.x + W, p.y + H); }
   });
@@ -138,7 +149,7 @@ function html() {
         <span id="iOtra" style="display:none"><input type="number" id="iW" step="0.05" min="0.2" inputmode="decimal" aria-label="Ancho (m)"> x <input type="number" id="iH" step="0.05" min="0.2" inputmode="decimal" aria-label="Alto (m)"></span></div>
       <div class="iAdd">
         <button class="ghost" data-add="txt">+ Texto</button><button class="ghost" data-add="rutero">+ Rutero</button><button class="ghost" data-add="flecha">+ Flecha</button>
-        <button class="ghost" data-add="pic">+ Pictograma</button><button class="ghost" data-add="circ">+ Rotonda</button><button class="ghost" id="iTrazo" aria-pressed="false">✎ Trazo de movimiento</button>
+        <button class="ghost" data-add="pic">+ Pictograma</button><button class="ghost" data-add="circ">+ Rotonda</button><button class="ghost" data-add="ln">+ Raya divisoria</button><button class="ghost" id="iTrazo" aria-pressed="false">✎ Trazo de movimiento</button>
         <button class="ghost" id="iPlant">Plantillas…</button>
       </div>
       <div id="iProps"></div>
@@ -197,7 +208,7 @@ function props() {
     <div class="row"><span>Altura de letra</span><select id="pH">${ALTURAS.map(a => `<option value="${a}"${Math.abs(a - e.h) < 1e-4 ? ' selected' : ''}>${a.toFixed(3)} m</option>`).join('')}${ALTURAS.some(a => Math.abs(a - e.h) < 1e-4) ? '' : `<option value="${e.h}" selected>${(+e.h).toFixed(3)} m</option>`}</select></div>`;
   if (L && L.lbl) h += `<div class="row"><label for="pLbl">Número de ruta</label><input id="pLbl" type="text" inputmode="numeric" value="${e.lbl || ''}" style="width:90px"></div>`;
   if (L && L.tipo === 'pic') h += `<div class="row"><label><input type="checkbox" id="pCaja"${I.conCaja(e) ? ' checked' : ''}> Fondo blanco (dibujo negro)</label></div>`;
-  if (e.t === 'tr') h += `<div class="row"><span>Ancho</span><button class="ghost" data-p="w-">−</button><button class="ghost" data-p="w+">+</button><label><input type="checkbox" id="pPunta"${e.punta !== false ? ' checked' : ''}> Con punta de flecha</label></div>`;
+  if (e.t === 'tr' || e.t === 'ln') h += `<div class="row"><span>Ancho</span><button class="ghost" data-p="w-">−</button><button class="ghost" data-p="w+">+</button>${e.t === 'tr' ? `<label><input type="checkbox" id="pPunta"${e.punta !== false ? ' checked' : ''}> Con punta de flecha</label>` : ''}</div>`;
   if (e.t !== 'circ' && e.t !== 'tr') h += `<div class="row"><button class="ghost" data-p="r-">⟲ 90°</button><button class="ghost" data-p="r+">⟳ 90°</button><input type="number" id="pRot" step="15" value="${e.rot || 0}" style="width:76px" aria-label="Ángulo"> °${e.t === 'g' ? `<button class="ghost" data-p="esp" aria-pressed="${!!e.esp}">⇋ Espejar</button>` : ''}</div>`;
   h += `<div class="row"><span>Tamaño</span><button class="ghost" data-p="s-">−</button><button class="ghost" data-p="s+">+</button><button class="ghost" data-p="cx">Centrar ↔</button><button class="ghost" data-p="cy">Centrar ↕</button></div>
     <div class="row"><button class="ghost" data-p="dup">Duplicar</button><button class="ghost" data-p="fr">Al frente</button><button class="ghost" data-p="at">Atrás</button><button class="danger" data-p="del">Borrar</button></div>`;
@@ -212,6 +223,7 @@ function props() {
 function escalar(e, f) {
   if (e.t === 'txt') e.h = r3(Math.max(0.02, e.h * f));
   else if (e.t === 'circ') e.r = r3(Math.max(0.02, e.r * f));
+  else if (e.t === 'ln') e.len = r3(Math.max(0.05, e.len * f));
   else if (e.t === 'tr') { const c = centro(e); e.pts = e.pts.map(([x, y]) => [r3(c[0] + (x - c[0]) * f), r3(c[1] + (y - c[1]) * f)]); }
   else e.tam = r3(Math.max(0.03, e.tam * f));
 }
@@ -238,6 +250,7 @@ function agregar(tipo, cod) {
   if (tipo === 'rutero') dis.el.push({t: 'g', cod: 'RUTERO', x: 0, y: 0, tam: r3(d.h * 2.6), rot: 0, lbl: '1'});
   if (tipo === 'flecha') dis.el.push({t: 'g', cod: 'FLECHA', x: 0, y: 0, tam: r3(Math.min(f.w, f.h) * 0.6), rot: 0});
   if (tipo === 'circ') dis.el.push({t: 'circ', x: 0, y: 0, r: r3(Math.min(f.w, f.h) * 0.09)});
+  if (tipo === 'ln') { const dd = Math.max(0.012, 0.0165 * f.w); dis.el.push({t: 'ln', x: 0, y: 0, len: r3(f.w - 2 * dd), w: r3(Math.max(0.008, 0.011 * f.w) * 1.6), rot: 0}); }
   if (tipo === 'g') dis.el.push({t: 'g', cod, x: 0, y: 0, tam: d.tam, rot: 0});
   sel = dis.el.length - 1; modo = 'mover'; controles(); dibujar(); props();
   if (tipo === 'txt') setTimeout(() => { const t = $('#pTxt'); if (t) { t.focus(); t.select(); } }, 50);
