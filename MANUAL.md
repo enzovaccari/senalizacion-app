@@ -65,7 +65,7 @@ Después de guardar, el Km, el lado y la señal quedan cargados para la siguient
 | Velocidad o peso máximo | Señales **R-19** y **R-17**: escribe el número de ese lugar. |
 | Señal sobre el camino lateral (ej. PARE) | Lado **lat. Izq** o **lat. Der**. Va a la columna lat. |
 | Varias señales en el mismo Km | Guárdalas una por una con el mismo Km. Quedan juntas en la misma fila. |
-| Señal de destino (cartel verde) | Señal **I-DIR**. Los destinos van en "Texto junto a la señal", uno por línea. |
+| Señal de destino, rotonda o servicio (cartel verde o azul) | Pestaña **Informativas** del catálogo: se diseña en el editor (ver 4b). |
 | Señal que no está en el catálogo | En el catálogo, **+ Señal personalizada**: le pones código, nombre y forma. Queda guardada para la próxima vez. |
 | Una letra nueva (ej. otra acción) | **Editar letras** o el botón **+ nueva** al final de las letras: escribes la letra y su significado, y queda elegida para esa señal. Queda guardada para las próximas. |
 
