@@ -57,7 +57,11 @@ const {svgSen, pngSen, caja, SPAN} = window.DIBUJO;
 
 /* ---------- estado de la pantalla ---------- */
 const F = {lado: 'D', est: 'N', cod: null, pic: null, rot: 0, esp: false, fotos: [], lat: null, lon: null, edit: null};
-const picDe = it => it && it.pic ? sen(it.pic) : null;
+// pictograma encima de una pantalla en blanco; "Espejar" en esas pantallas da vuelta solo el pictograma
+const picDe = it => { if (!it || !it.pic) return null; const ps = sen(it.pic); return it.esp && sen(it.cod).pl ? {...ps, _esp: true} : ps; };
+// "Espejar" es solo para pictogramas: las señales con texto o número no se espejan
+const TEXTO_FIJO = new Set(['E-DE', 'PK', 'VEL', 'R-1', 'R-2']);
+const puedeEspejar = (s, pic) => s.pl ? !!pic : !(s.var === 'num' || TEXTO_FIJO.has(s.cod) || window.DIBUJO.prims(s, '', false).some(p => p.t === 'text'));
 const proy = () => DB.proyectos.find(p => p.id === DB.actual);
 function nuevoProyecto() {
   const p = {id: uid(), nombre: 'Proyecto nuevo', ruta: '', tramo: '', desde: '', hasta: '', fecha: new Date().toISOString().slice(0, 10), equipo: '', proy: '', proyF: '', sup: '', supF: '', eje: '', ejeF: '', lic: '', lam: 1, items: []};
@@ -101,7 +105,7 @@ function filas(p) { // agrupa por progresiva: una fila por Km, como la planilla
 }
 const mirrorable = s => ['veleta', 'chevron'].includes(s.forma) || s.cod === 'CHEV';
 // espejo final: el automático por lado (veletas, chevrones) combinado con el que elige el usuario
-const espejo = (mir, s, it) => (!!mir && mirrorable(s)) !== !!it.esp;
+const espejo = (mir, s, it) => (!!mir && mirrorable(s)) !== (!!it.esp && !s.pl && puedeEspejar(s, null));
 const normRot = r => { r = Math.round(+r || 0) % 360; return r < 0 ? r + 360 : r; };
 function renderTabla() {
   const p = proy();
@@ -121,7 +125,10 @@ function renderSel() {
   const b = $('#btnSel');
   if (!F.cod) { b.classList.remove('ok'); b.innerHTML = '<span>Tocá para elegir del catálogo</span>'; return; }
   const s = sen(F.cod); b.classList.add('ok');
-  b.innerHTML = svgSen(s, $('#inVal').value, 60, F.esp, F.pic ? sen(F.pic) : null, null, F.rot) + `<span><b>${esc(s.cod)}</b>${esc(s.nom)}${s.med ? `<small style="display:block;color:var(--mute)">${esc(s.med)}</small>` : ''}</span>`;
+  const puede = puedeEspejar(s, F.pic); if (!puede) F.esp = false;
+  $('#btnEsp').style.display = puede ? '' : 'none';
+  $('#btnEsp').textContent = s.pl ? '⇋ Espejar pictograma' : '⇋ Espejar';
+  b.innerHTML = svgSen(s, $('#inVal').value, 60, F.esp && !s.pl, picDe({cod: s.cod, pic: F.pic, esp: F.esp}), null, F.rot) + `<span><b>${esc(s.cod)}</b>${esc(s.nom)}${s.med ? `<small style="display:block;color:var(--mute)">${esc(s.med)}</small>` : ''}</span>`;
   $('#lblVal').textContent = s.cod === 'PK' ? 'Número de PK' : s.cod === 'VEL' ? 'Cantidad (va en el texto)' : s.var === 'num' ? 'Número / valor en la señal' : s.pl ? 'Texto en la señal (una o varias líneas)' : 'Valor en la señal';
   $('#picRow').style.display = s.pl ? '' : 'none';
   $('#picVis').innerHTML = F.pic ? svgSen(sen(F.pic), '', 36) + `<span>${esc(F.pic)} · ${esc(sen(F.pic).nom)}</span>` : '<span>Ninguno</span>';

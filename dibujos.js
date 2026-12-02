@@ -162,7 +162,7 @@ function prims(s, val, mirror, picS, soloBase, lay) {
     if (s.cod === 'R-2') { P.push({t: 'text', txt: 'CEDA EL', x: 0, y: -22, s: 11, fill: COL.negro, bold: true}); P.push({t: 'text', txt: 'PASO', x: 0, y: -9, s: 11, fill: COL.negro, bold: true}); }
     if (!soloBase) {
       const ex = extras(s, val, picS, lay);
-      if (ex.pic) P = P.concat(transformar(prims(ex.pic.s, '', false), ex.pic.k, ex.pic.dx, ex.pic.dy));
+      if (ex.pic) P = P.concat(transformar(prims(ex.pic.s, '', !!ex.pic.s._esp), ex.pic.k, ex.pic.dx, ex.pic.dy));
       ex.textos.forEach(t => P.push({t: 'text', txt: t.txt, x: t.x, y: t.y, s: t.s, fill: t.c || COL.negro, bold: t.b !== false, f: t.f}));
     }
     if (mirror) P = P.map(p => { const q = {...p}; if (q.rings) q.rings = q.rings.map(r => r.map(([x, y]) => [-x, y])); if (q.lines) q.lines = q.lines.map(r => r.map(([x, y]) => [-x, y])); if (q.t === 'text') q.x = -q.x; return q; });
@@ -254,7 +254,7 @@ function svgSen(s, val, size = 56, mirror = false, picS = null, lay = null, rot 
 }
 const pngCache = new Map();
 function pngSen(s, val, mirror, picS, lay, rot = 0) {
-  const k = s.cod + '|' + (val || '') + '|' + (mirror ? 1 : 0) + '|' + (picS ? picS.cod : '') + '|' + (lay ? JSON.stringify(lay) : '') + '|' + (+rot || 0);
+  const k = s.cod + '|' + (val || '') + '|' + (mirror ? 1 : 0) + '|' + (picS ? picS.cod + (picS._esp ? '~' : '') : '') + '|' + (lay ? JSON.stringify(lay) : '') + '|' + (+rot || 0);
   if (pngCache.has(k)) return pngCache.get(k);
   const N = 480, cv = document.createElement('canvas'); cv.width = cv.height = N;
   const c = cv.getContext('2d'); c.translate(N / 2, N / 2); c.scale(N / SPAN(rot), N / SPAN(rot)); if (+rot) c.rotate(+rot * Math.PI / 180); c.lineJoin = 'round';
@@ -277,7 +277,7 @@ function pngSen(s, val, mirror, picS, lay, rot = 0) {
 // caja visible de la señal (en unidades del dibujo, -52..52), para que la planilla la ajuste a su casillero
 const cajaCache = new Map();
 function caja(s, val, mirror, picS, lay, rot = 0) {
-  const k = s.cod + '|' + (val || '') + '|' + (mirror ? 1 : 0) + '|' + (picS ? picS.cod : '') + '|' + (lay ? JSON.stringify(lay) : '') + '|' + (+rot || 0);
+  const k = s.cod + '|' + (val || '') + '|' + (mirror ? 1 : 0) + '|' + (picS ? picS.cod + (picS._esp ? '~' : '') : '') + '|' + (lay ? JSON.stringify(lay) : '') + '|' + (+rot || 0);
   const a = (+rot || 0) * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a);
   if (cajaCache.has(k)) return cajaCache.get(k);
   let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;

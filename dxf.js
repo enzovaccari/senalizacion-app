@@ -100,9 +100,10 @@ window.exportarDXF = async function () {
           // señales del catálogo DNV: número, texto y pictograma van encima del bloque
           const ex = extras(c.s, c.it.val, c.pic, c.it.lay);
           if (ex.pic) {
-            const pb = bname(ex.pic.s.cod); if (!used.has(pb)) used.set(pb, ex.pic.s);
+            const pb = bname(ex.pic.s.cod); if (!used.has(pb)) used.set(pb, {...ex.pic.s, _esp: false});
+            const psx = ex.pic.s._esp ? -sx : sx;
             const k = sc * ex.pic.k, [px, py] = P(sx * ex.pic.dx, ex.pic.dy);
-            ent('INSERT', 'SENALES', [['2', pb], ['10', OX + px], ['20', Y(py)], ['30', 0], ['41', sx * k], ['42', k], ['43', k], ['50', f3(-rot)]]);
+            ent('INSERT', 'SENALES', [['2', pb], ['10', OX + px], ['20', Y(py)], ['30', 0], ['41', psx * k], ['42', k], ['43', k], ['50', f3(-rot)]]);
           }
           ex.textos.forEach(t => { const [tx, ty] = P(sx * t.x, t.y); TX(tx, ty, t.s * 0.72 * sc, t.txt, 'c', 'VALOR', aci(t.c || '#111111'), estilo(t.f, t.b), rot); });
         }
