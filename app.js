@@ -479,8 +479,32 @@ $('#pDel').onclick = async () => {
 };
 $('#selProy').onchange = e => { DB.actual = e.target.value; save(); limpiar(false); };
 $('#pImp').onclick = () => $('#pImpF').click();
+// proyecto hecho en AutoCAD: la planilla del espacio modelo pasa a la app, editable (importar.js)
+async function importarDXF(f) {
+  if (!window.IMPORTAR_DXF) { toast('Falta el importador: abrí la app una vez con internet'); return; }
+  toast('Leyendo el DXF…');
+  await new Promise(r => setTimeout(r, 60));
+  let r;
+  try {
+    const buf = await f.arrayBuffer(), cab = new TextDecoder('latin1').decode(buf.slice(0, 4000));
+    const ver = (/\$ACADVER\s*\r?\n\s*1\s*\r?\n\s*AC(\d+)/.exec(cab) || [])[1] || '1032';
+    const txt = new TextDecoder(+ver >= 1021 ? 'utf-8' : 'windows-1252').decode(buf);   // desde AutoCAD 2007 el DXF va en UTF-8
+    r = window.IMPORTAR_DXF.leer(txt, f.name);
+  } catch (err) { console.error(err); toast('No pude leer ese DXF: ' + (err.message || err)); return; }
+  if (!r.items.length) { toast('No encontré señales en la planilla de ese DXF'); return; }
+  const n = leerNombre(f.name.replace(/_/g, ' ')), p = nuevoProyecto();
+  if (n) Object.assign(p, {ruta: n.ruta, desde: n.desde.replace('.', 'k'), hasta: n.hasta.replace('.', 'k'), ver: n.ver, fecha: n.anio + p.fecha.slice(4)});
+  p.nombre = (n && nombreDNV(p)) || f.name.replace(/\.dxf$/i, '');
+  p.items = r.items; p.importado = {archivo: f.name, fecha: new Date().toISOString(), desconocidas: r.desconocidas};
+  save(); renderProys(); limpiar(false); $('#dProy').close();
+  const nSen = r.items.filter(i => i.cod !== 'PK').length, nPk = r.items.length - nSen;
+  const raras = r.desconocidas.map(([k, c]) => `${k} (${c})`).join(', ');
+  toast(`Proyecto importado: ${nSen} señales y ${nPk} PK` + (raras ? ' · revisá: ' + raras : ''));
+  if (raras) setTimeout(() => alert('Estos bloques del DXF no los reconocí y quedaron con su nombre (podés cambiarlos por la señal que corresponde):\n\n' + raras), 400);
+}
 $('#pImpF').onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
+  if (/\.dxf$/i.test(f.name)) { await importarDXF(f); e.target.value = ''; return; }
   try {
     const j = JSON.parse(await f.text()); if (!j.proyecto || !Array.isArray(j.proyecto.items)) throw 0;
     const p = j.proyecto; p.id = uid(); p.nombre += ' (importado)';

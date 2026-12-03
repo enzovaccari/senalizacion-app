@@ -1,0 +1,368 @@
+/* Importar un proyecto hecho en AutoCAD (DXF) a la app.
+   Lee la planilla dibujada en el espacio modelo: la columna de progresivas, las columnas Izquierda / Derecha / laterales y OBS.,
+   y las señales (bloques comunes y bloques dinámicos: se lee el estado de visibilidad de cada uno para saber qué señal es).
+   Devuelve las señales como registros de la app, editables como si se hubieran cargado a mano. */
+(function () {
+'use strict';
+
+/* ---------------- lectura del DXF ---------------- */
+// separa el archivo en pares (código, valor)
+function pares(txt) {
+  const L = txt.split(/\r?\n/), P = [];
+  for (let i = 0; i + 1 < L.length; i += 2) P.push([parseInt(L[i], 10), L[i + 1]]);
+  return P;
+}
+// una entidad: tipo + lista de pares; las ATTRIB y VERTEX quedan colgadas de su INSERT / POLYLINE
+function entidades(P, i, fin) {
+  const out = []; let cur = null, padre = null;
+  for (; i < P.length; i++) {
+    const [c, v] = P[i];
+    if (c === 0) {
+      if (fin.includes(v)) return [out, i];
+      if (v === 'SEQEND') { padre = null; cur = null; continue; }
+      cur = {tipo: v, t: []};
+      if ((v === 'ATTRIB' || v === 'VERTEX') && padre) (padre.sub || (padre.sub = [])).push(cur);
+      else { out.push(cur); padre = (v === 'INSERT' || v === 'POLYLINE') ? cur : null; }
+      continue;
+    }
+    if (cur) cur.t.push([c, v]);
+  }
+  return [out, i];
+}
+const val = (e, c, d) => { for (const [k, v] of e.t) if (k === c) return v; return d; };
+const num = (e, c, d = 0) => { const v = val(e, c); return v === undefined ? d : +v; };
+const todos = (e, c) => e.t.filter(p => p[0] === c).map(p => p[1]);
+
+function leerDXF(txt) {
+  const P = pares(txt), D = {blocks: new Map(), br: new Map(), ents: [], owner: new Map(), objs: []};
+  for (let i = 0; i < P.length; i++) {
+    if (P[i][0] !== 0 || P[i][1] !== 'SECTION') continue;
+    const sec = P[i + 1][1]; i += 2;
+    if (sec === 'TABLES') {
+      for (; i < P.length && !(P[i][0] === 0 && P[i][1] === 'ENDSEC'); i++) {
+        if (P[i][0] !== 0 || P[i][1] !== 'BLOCK_RECORD') continue;
+        const r = {h: '', name: '', rep: ''}; let j = i + 1, app = '';
+        for (; j < P.length && P[j][0] !== 0; j++) {
+          const [c, v] = P[j];
+          if (c === 5) r.h = v; else if (c === 2) r.name = v; else if (c === 1001) app = v; else if (c === 1005 && app === 'AcDbBlockRepBTag') r.rep = v; else if (c === 330 && !r.own) r.own = v;
+        }
+        D.br.set(r.h, r); i = j - 1;
+      }
+    } else if (sec === 'BLOCKS') {
+      for (; i < P.length && !(P[i][0] === 0 && P[i][1] === 'ENDSEC'); i++) {
+        if (P[i][0] !== 0 || P[i][1] !== 'BLOCK') continue;
+        const b = {name: '', bx: 0, by: 0, ents: []}; let j = i + 1;
+        for (; j < P.length && P[j][0] !== 0; j++) { const [c, v] = P[j]; if (c === 2) b.name = v; else if (c === 10) b.bx = +v; else if (c === 20) b.by = +v; }
+        const [es, k] = entidades(P, j, ['ENDBLK']); b.ents = es; D.blocks.set(b.name, b); i = k;
+      }
+    } else if (sec === 'ENTITIES') {
+      const [es, k] = entidades(P, i, ['ENDSEC']); D.ents = es.filter(e => num(e, 67) !== 1); i = k;
+    } else if (sec === 'OBJECTS') {
+      for (; i < P.length && !(P[i][0] === 0 && P[i][1] === 'ENDSEC'); i++) {
+        if (P[i][0] !== 0) continue;
+        const o = {tipo: P[i][1], t: []}; let j = i + 1, en102 = 0;
+        for (; j < P.length && P[j][0] !== 0; j++) {
+          const [c, v] = P[j];
+          if (c === 102) { en102 = v.startsWith('{') ? 1 : 0; continue; }
+          if (c === 5) o.h = v; else if (c === 330 && !en102 && !o.own) o.own = v;
+          if (o.tipo === 'BLOCKVISIBILITYPARAMETER') o.t.push([c, v]);
+        }
+        if (o.h) D.owner.set(o.h, o.own);
+        if (o.tipo === 'BLOCKVISIBILITYPARAMETER') D.objs.push(o);
+        i = j - 1;
+      }
+    }
+  }
+  // estados de visibilidad de los bloques dinámicos: nombre del bloque -> [{nom, hs:Set}]
+  D.vis = new Map();
+  for (const o of D.objs) {
+    let h = o.own, n = 0; while (h && !D.br.has(h) && n++ < 8) h = D.owner.get(h);
+    const br = D.br.get(h); if (!br) continue;
+    const st = []; let cur = null, en = false;
+    const k0 = o.t.findIndex(p => p[0] === 100 && p[1] === 'AcDbBlockVisibilityParameter');
+    for (const [c, v] of o.t.slice(k0 + 1)) {
+      if (c === 303) { cur = {nom: v.replace(/^"|"$/g, ''), hs: new Set()}; st.push(cur); en = true; }
+      else if (c === 332 && cur && en) cur.hs.add(v);
+      else if (c === 95) en = false;
+    }
+    D.vis.set(br.name, st);
+  }
+  for (const b of D.blocks.values()) b.ents.forEach(e => { e.h = val(e, 5); });
+  return D;
+}
+
+/* ---------------- geometría ---------------- */
+const plano = s => String(s || '').replace(/\\P/g, '\n').replace(/\\[ACcFfHhQTWp][^;\\]*;/g, '').replace(/\\[LlOoKk]/g, '').replace(/[{}]/g, '').replace(/%%[cC]/g, 'Ø').replace(/%%[dD]/g, '°').replace(/\\~/g, ' ').replace(/[ \t]+/g, ' ').trim();
+const textoDe = e => plano(e.tipo === 'MTEXT' ? todos(e, 3).join('') + (val(e, 1) || '') : val(e, 1));
+const invisible = e => num(e, 60) === 1;
+// atributo: de una línea (código 1) o de varias (MTEXT incrustado después del código 101)
+function textoAtr(a) {
+  const k = a.t.findIndex(p => p[0] === 101);
+  if (k < 0) return plano(val(a, 1, ''));
+  const r = a.t.slice(k + 1); let t = '';
+  for (const [c, v] of r) { if (c === 3) t += v; else if (c === 1) { t += v; break; } }
+  return plano(t);
+}
+// puntos característicos de una entidad (en sus coordenadas)
+function puntos(e) {
+  const T = e.tipo, xs = todos(e, 10), ys = todos(e, 20);
+  if (T === 'LINE') return [[num(e, 10), num(e, 20)], [num(e, 11), num(e, 21)]];
+  if (T === 'CIRCLE' || T === 'ARC') { const x = num(e, 10), y = num(e, 20), r = num(e, 40); return [[x - r, y - r], [x + r, y + r]]; }
+  if (T === 'ELLIPSE') { const x = num(e, 10), y = num(e, 20), r = Math.hypot(num(e, 11), num(e, 21)); return [[x - r, y - r], [x + r, y + r]]; }
+  if (T === 'LWPOLYLINE' || T === 'SOLID' || T === 'SPLINE' || T === '3DFACE') return xs.map((x, i) => [+x, +ys[i]]);
+  if (T === 'POLYLINE') return (e.sub || []).map(v => [num(v, 10), num(v, 20)]);
+  if (T === 'HATCH') return xs.slice(1).map((x, i) => [+x, +ys[i + 1]]);   // el primer punto es la elevación
+  if (T === 'TEXT' || T === 'ATTRIB' || T === 'MTEXT') {
+    const x = num(e, 10), y = num(e, 20), h = num(e, 40, 2.5), t = textoDe(e), ls = t.split('\n'), w = T === 'MTEXT' && num(e, 41) ? num(e, 41) : Math.max(...ls.map(l => l.length)) * h * 0.62;
+    return [[x, y], [x + w, y + h * ls.length * 1.4 * (T === 'MTEXT' ? -1 : 1)]];
+  }
+  return [];
+}
+// transformación de un INSERT: punto del bloque -> punto afuera
+function tfIns(e, b) {
+  const sx = num(e, 41, 1), sy = num(e, 42, 1), a = num(e, 50) * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a), ix = num(e, 10), iy = num(e, 20);
+  return ([x, y]) => { x = (x - b.bx) * sx; y = (y - b.by) * sy; return [ix + x * ca - y * sa, iy + x * sa + y * ca]; };
+}
+function cajaPts(ps) { let x0 = 1e18, y0 = 1e18, x1 = -1e18, y1 = -1e18; for (const [x, y] of ps) { if (!isFinite(x) || !isFinite(y)) continue; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); } return x0 > x1 ? null : [x0, y0, x1, y1]; }
+const esquinas = c => c ? [[c[0], c[1]], [c[2], c[1]], [c[2], c[3]], [c[0], c[3]]] : [];
+// caja de lo que se ve de un bloque (sin las partes ocultas de los bloques dinámicos)
+function cajaBloque(D, name, prof = 0, cache = D._cajas || (D._cajas = new Map())) {
+  if (cache.has(name)) return cache.get(name);
+  const b = D.blocks.get(name); if (!b || prof > 5) return null;
+  cache.set(name, null);
+  const ps = [];
+  for (const e of b.ents) {
+    if (invisible(e) || e.tipo === 'ATTDEF') continue;
+    if (e.tipo === 'INSERT') { const sb = D.blocks.get(val(e, 2)); if (sb) { const f = tfIns(e, {bx: 0, by: 0}); esquinas(cajaBloque(D, sb.name, prof + 1, cache)).forEach(p => { const q = f(p); ps.push([q[0] - b.bx, q[1] - b.by]); }); } continue; }
+    puntos(e).forEach(p => ps.push([p[0] - b.bx, p[1] - b.by]));
+  }
+  const c = cajaPts(ps); cache.set(name, c); return c;
+}
+function cajaEnt(D, e) {
+  if (e.tipo === 'INSERT') { const b = D.blocks.get(val(e, 2)); if (!b) return null; const f = tfIns(e, {bx: 0, by: 0}); return cajaPts(esquinas(cajaBloque(D, b.name)).map(f)); }
+  return cajaPts(puntos(e));
+}
+// textos visibles de un bloque y atributos del INSERT
+function textosIns(D, e) {
+  const out = (e.sub || []).filter(a => a.tipo === 'ATTRIB' && !invisible(a) && !(num(a, 70) & 1)).map(a => ({tag: val(a, 2, ''), txt: textoAtr(a)}));
+  const b = D.blocks.get(val(e, 2));
+  if (b) b.ents.forEach(x => { if ((x.tipo === 'TEXT' || x.tipo === 'MTEXT') && !invisible(x)) out.push({tag: '', txt: textoDe(x)}); });
+  return out.filter(t => t.txt);
+}
+
+/* ---------------- bloques dinámicos ---------------- */
+// nombre del bloque "de verdad" (los dinámicos se insertan como *U123)
+function nombreEf(D, n) {
+  if (!n.startsWith('*')) return n;
+  for (const r of D.br.values()) if (r.name === n) { const o = D.br.get(r.rep); return o ? o.name : n; }
+  return n;
+}
+// estado de visibilidad: la copia anónima tiene las mismas entidades que la definición, con las ocultas marcadas
+function estadoVis(D, n, ef) {
+  const st = D.vis.get(ef); if (!st) return null;
+  const de = D.blocks.get(ef), an = D.blocks.get(n); if (!de || !an || de.ents.length !== an.ents.length) return null;
+  const tod = new Set(); st.forEach(s => s.hs.forEach(h => tod.add(h)));
+  const vis = new Set(); an.ents.forEach((e, i) => { if (!invisible(e) && tod.has(de.ents[i].h)) vis.add(de.ents[i].h); });
+  let mejor = null;
+  for (const s of st) { let a = 0; vis.forEach(h => { if (s.hs.has(h)) a++; }); const u = vis.size + s.hs.size - a, sc = u ? a / u : 0; if (!mejor || sc > mejor.sc) mejor = {nom: s.nom, sc}; }
+  return mejor;
+}
+// ¿la copia está espejada respecto de la definición? (parámetro de simetría del bloque dinámico)
+function espejada(D, n, ef) {
+  const de = D.blocks.get(ef), an = D.blocks.get(n); if (!de || !an || de === an || de.ents.length !== an.ents.length) return false;
+  const a = [], b = [];
+  an.ents.forEach((e, i) => { if (invisible(e)) return; const p = puntos(e), q = puntos(de.ents[i]); if (p.length === q.length) p.forEach((pp, k) => { a.push(pp[0]); b.push(q[k][0]); }); });
+  if (a.length < 4) return false;
+  const ma = a.reduce((s, v) => s + v, 0) / a.length, mb = b.reduce((s, v) => s + v, 0) / b.length;
+  let sab = 0, saa = 0, sbb = 0; a.forEach((v, i) => { sab += (v - ma) * (b[i] - mb); saa += (v - ma) ** 2; sbb += (b[i] - mb) ** 2; });
+  return saa > 1e-9 && sbb > 1e-9 && sab / Math.sqrt(saa * sbb) < -0.5;
+}
+
+/* ---------------- de bloque DNV a señal de la app ---------------- */
+const SIN = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/\s+/g, ' ').trim();
+// estado (o nombre de bloque) -> código del catálogo; [izquierda, derecha] cuando el bloque se espeja
+const ESTADOS = {
+  'PROHIBIDO ADELANTAR': 'R-7', 'PARE': 'R-1', 'CEDA EL PASO': 'R-2', 'PROHIBIDO ESTACIONAR Y DETENERSE': 'R-6c', 'PROHIBIDO ESTACOINAR': 'R-6a', 'PROHIBIDO ESTACIONAR': 'R-6a',
+  'PASO OBLIGATORIO (POR LA DERECHA)': 'R-X1', 'PROHIBIDO GIRAR A LA IZQUIERDA': ['R-4a', 'R-4b'], 'PROHIBIDO GIRAR A LA DERECHA': 'R-4b',
+  // las curvas del bloque DNV están dibujadas hacia la derecha: espejadas son a la izquierda
+  'CURVA PELIGROSA': ['P-2b', 'P-2a'], 'CURVA AMPLIA': ['P-2b', 'P-2a'], 'CURVA PRONUNCIADA': ['P-1b', 'P-1a'], 'CURVA PRONUNCIADA EN "S"': ['P-5b', 'P-5a'],
+  'CAMINO SINUOSO': ['P-3b', 'P-3a'], 'CURVA Y CONTRACURVA': ['P-5b', 'P-5a'], 'INTERSECCION ROTATORIA': 'P-12', 'ROTONDA PARTIDA': 'P-44', 'PUENTE ANGOSTO': 'P-22',
+  'CARRIL ADICIONAL': 'P-21e', 'CARRIL ADICONAL': 'P-21e', 'A XXXM CARRIL ADICIONAL': 'P-21e', 'PUENTE (SIN ESTRECHAMIENTO)': 'P-22b', 'ESTRECHAMIENTO DE CALZADA': ['P-21c', 'P-21d'],
+  'ESTRECHAMIENTO DE CALZADA (CENTRAL)': 'P-21a', 'DOBLE CIRCULACION': 'P-25', 'CRUCE DE PEATONES': 'P-31', 'RESALTO': 'P-18', 'PASO DE GANADO': 'P-34',
+  'PASO A NIVEL SIN BARRERA': 'P-39', 'PASO A NIVEL CON BARRERA': 'P-39b', 'COMIENZO DE CAMINO DIVIDIDO': 'P-41a', 'PASO DE CAMIONES': 'P-46', 'ZONA ESCOLAR': 'P-32',
+  'DIAS DE ESCUELA': 'E-DE', 'POLICIA': 'I-26', 'PARADA': 'I-24', 'PARADA (EN TECHO)': 'I-24', 'ESTACIONAMIENTO': 'I-12', 'SERVICIO MECANICO': 'I-14'
+};
+const BLOQUES = {'VELETAS': 'VEL', 'NOADEL': 'R-7', 'NO AD BL': 'R-7', 'ESCNEW': 'E-DE', 'ESCFLE': 'P-32', 'PARE': 'R-1', 'CEDA': 'R-2'};
+const IGNORAR = /^(SEÑAL 1 Y 2 POSTES|SENAL 1 Y 2 POSTES|ROTULO|RÓTULO|DIMENSIONES- PANTALLAS|PREMARK|S|D|ETIQUETAS)$/i;
+const MEDIDA = /^\s*(\d+[.,]\d+)\s*[xX×]\s*(\d+[.,]\d+)\s*$/;
+const medNorm = t => { const m = MEDIDA.exec(t); return m ? `${(+m[1].replace(',', '.')).toFixed(2)} x ${(+m[2].replace(',', '.')).toFixed(2)}` : ''; };
+
+// diseño de informativa (editor de la app) a partir de textos: color, medida y renglones
+function disInf(color, med, lineas, extra = []) {
+  const m = MEDIDA.exec(med || ''), w = m ? +m[1].replace(',', '.') : 1.8, h = m ? +m[2].replace(',', '.') : 0.9;
+  const ls = lineas.filter(Boolean), n = Math.max(1, ls.length), alto = Math.min(0.2, h * 0.7 / (n * 1.6));
+  const el = ls.map((t, i) => ({t: 'txt', txt: t, x: 0, y: +((i - (n - 1) / 2) * alto * 1.7).toFixed(3), h: +alto.toFixed(3)}));
+  return {fondo: {color, forma: 'rect', w, h}, el: [...el, ...extra]};
+}
+// señal de la app a partir de un INSERT del DXF
+function senalDe(D, e) {
+  const n = val(e, 2, ''), ef = nombreEf(D, n), efU = SIN(ef);
+  if (IGNORAR.test(ef) || IGNORAR.test(efU)) return null;
+  const st = estadoVis(D, n, ef), tx = textosIns(D, e), at = t => (tx.find(x => SIN(x.tag) === SIN(t)) || {}).txt || '';
+  const esp = espejada(D, n, ef) !== (num(e, 41, 1) < 0);
+  const de = (cod, extra = {}) => ({cod, ...extra});
+  const elegir = v => Array.isArray(v) ? v[esp ? 1 : 0] : v;
+  const estado = st ? SIN(st.nom) : '';
+  // velocidad
+  let m = /VEL(?:OCIDAD)?\.? ?(?:MAX|CONTROLADA)?\.? ?(\d+)/.exec(estado);
+  if (m) return de('R-19', {val: m[1], ley: /CONTROLADA/.test(estado) ? 'Velocidad controlada' : ''});
+  const retirar = /RETIRAR/.test(efU) || estado === 'RETIRAR' ? 'R' : '';
+  if (/PREVENTIVA AMPLIADA/.test(efU)) {
+    const desc = at('DESCRIPCIÓN') || at('DESCRIPCION') || tx.map(t => t.txt).join(' ');
+    return de('E-PA', {pic: elegir(ESTADOS[estado]) || null, val: partir(desc), med: '2.40 x 1.20', est: retirar});
+  }
+  if (/PREVENTIVA - LIBRE/.test(efU)) return de('E-PA', {val: partir(tx.map(t => t.txt).join(' ')), med: '2.40 x 1.20', est: retirar});
+  if (/^VELETAS/.test(efU)) return de('VEL', {val: '4', ley: '4 Veletas\nAlcantarilla', est: at('CODIGO')});
+  if (/CONFIRMACI/.test(efU)) {
+    const dest = tx.filter(t => SIN(t.tag) === 'DESTINO').map(t => t.txt), km = tx.filter(t => SIN(t.tag) === 'KM').map(t => t.txt);
+    const filas = dest.map((d, i) => [d, km[i] || '']);
+    const n2 = Math.max(1, filas.length), alto = Math.min(0.2, 1.2 * 0.7 / (n2 * 1.6));
+    const el = []; filas.forEach(([d, k], i) => { const y = +((i - (n2 - 1) / 2) * alto * 1.7).toFixed(3); el.push({t: 'txt', txt: d, x: -0.35, y, h: +alto.toFixed(3)}); if (k) el.push({t: 'txt', txt: k, x: 0.95, y, h: +alto.toFixed(3)}); });
+    return de('INF', {lay: {dis: {fondo: {color: 'verde', forma: 'rect', w: 2.4, h: 1.2}, el}}, med: '2.40 x 1.20', est: retirar});
+  }
+  if (/LOCALIDAD/.test(efU)) {
+    const r = at('R'), km = at('KM-000') || at('KM');
+    const extra = r ? [{t: 'g', cod: 'RUTERO', x: -0.55, y: 0.2, tam: 0.28, rot: 0, lbl: r}] : [];
+    const dis = disInf('azul', '1.80 x 0.90', [at('LOCALIDAD-A'), at('LOCALIDAD-B')]);
+    dis.el.forEach(t => { t.y -= 0.17; }); if (km) dis.el.push({t: 'txt', txt: km, x: r ? 0.15 : 0, y: 0.2, h: 0.13});
+    dis.el.push(...extra);
+    return de('INF', {lay: {dis}, med: '1.80 x 0.90', est: retirar});
+  }
+  if (/CENTRO POBLADO|INFORMATIVA - LIBRE|TEXTO LIBRE/.test(efU) || /TEXTO LIBRE/.test(estado)) {
+    const ls = tx.map(t => t.txt).filter(t => !/^texto l[ií]nea/i.test(t));
+    return de('INF', {lay: {dis: disInf(/LIBRE/.test(efU + estado) ? 'verde' : 'azul', '1.80 x 0.90', ls.join('\n').split('\n'))}, med: '1.80 x 0.90', est: retirar, _inf: true});
+  }
+  if (/^RUTA$/.test(efU)) return null;   // el rutero va dentro de la informativa de al lado
+  const cod = elegir(ESTADOS[estado]) || BLOQUES[efU];
+  if (cod) return de(cod, {est: retirar});
+  return de(ef, {desconocida: ef + (st ? ' · ' + st.nom : '')});
+}
+// "A 500m PUENTE ANGOSTO" -> "A 500m\nPUENTE ANGOSTO"
+function partir(t) {
+  t = String(t || '').replace(/\s+/g, ' ').trim();
+  const m = /^(A\s*\d+[.,]?\d*\s*k?m)\s+(.*)$/i.exec(t);
+  return m ? m[1] + '\n' + m[2] : t;
+}
+
+/* ---------------- la planilla ---------------- */
+const KM = /^\s*(\d{1,3})\s*[.,+]\s*(\d{1,4})\s*$/, PK = /^\s*PK\s*(\d{1,3})\s*$/i;
+const COLS = [0, 24, 41.5, 87.5, 133.5, 151, 190];   // como la planilla DNV (mm)
+function leer(txt, nombreArchivo) {
+  const D = leerDXF(txt);
+  const ents = D.ents;
+  // textos sueltos del espacio modelo
+  const textos = ents.filter(e => e.tipo === 'TEXT' || e.tipo === 'MTEXT').map(e => ({e, t: textoDe(e), x: num(e, 10), y: num(e, 20), h: num(e, 40, 2.5)}));
+  const kms = textos.filter(o => KM.test(o.t) || PK.test(o.t));
+  if (kms.length < 2) throw new Error('No encontré la columna de progresivas (Km) en el espacio modelo');
+  // columna de Km: la x con más progresivas
+  const porX = new Map(); kms.forEach(o => { const k = Math.round(o.x / 3); porX.set(k, (porX.get(k) || 0) + 1); });
+  const kx = [...porX.entries()].sort((a, b) => b[1] - a[1])[0][0];
+  const fil = kms.filter(o => Math.abs(Math.round(o.x / 3) - kx) <= 1).sort((a, b) => b.y - a.y);
+  // escala y borde izquierdo: con las líneas verticales de la grilla si están, si no con la posición típica del texto
+  const xKm = Math.min(...fil.map(o => o.x));
+  const verticales = ents.filter(e => e.tipo === 'LINE' && Math.abs(num(e, 10) - num(e, 11)) < 0.5 && Math.abs(num(e, 20) - num(e, 21)) > 30).map(e => num(e, 10));
+  let x0 = xKm - 5.6, s = 1, mejor = 0;
+  for (const vx of verticales) for (const sc of [1, 0.001, 1000, 0.1, 10]) {
+    const c0 = vx - COLS[1] * sc; if (c0 > xKm || c0 < xKm - 20 * sc) continue;
+    const ok = COLS.slice(1, 6).filter(o => verticales.some(v => Math.abs(v - (c0 + o * sc)) < 1.5 * sc)).length;
+    if (ok > mejor) { mejor = ok; x0 = c0; s = sc; }
+  }
+  const dif = fil.slice(1).map((o, i) => fil[i].y - o.y).filter(d => d > 3 * s).sort((a, b) => a - b);
+  const rowH = dif.length ? dif[Math.floor(dif.length / 2)] : 16.5 * s;
+  const filas = fil.map(o => ({y: o.y, km: o.t.trim(), it: []}));
+  const filaDe = y => { let b = null; for (const f of filas) if (Math.abs(f.y - y) < rowH / 2 && (!b || Math.abs(f.y - y) < Math.abs(b.y - y))) b = f; return b; };
+  const colDe = x => { const r = (x - x0) / s; for (let i = 0; i < 6; i++) if (r >= COLS[i] && r < COLS[i + 1]) return i; return -1; };
+  const LADO = {1: 'LI', 2: 'I', 3: 'D', 4: 'LD'};
+  const desconocidas = new Map();
+  // señales (bloques)
+  for (const e of ents) {
+    if (e.tipo !== 'INSERT') continue;
+    const c = cajaEnt(D, e); if (!c) continue;
+    if (c[3] - c[1] > rowH * 2.5 || c[2] - c[0] > 120 * s) continue;   // la grilla u otros dibujos grandes
+    const cx = (c[0] + c[2]) / 2, cy = (c[1] + c[3]) / 2, col = colDe(cx), f = filaDe(cy);
+    if (!f || col < 1 || col > 4) {
+      // letra (bloque ETIQUETAS) en la planilla
+      const n = val(e, 2, ''), ef = nombreEf(D, n);
+      if (f && SIN(ef) === 'ETIQUETAS') { const st = estadoVis(D, n, ef); if (st) f.letras = (f.letras || []).concat({x: cx, l: st.nom}); }
+      continue;
+    }
+    const n = val(e, 2, ''), ef = nombreEf(D, n);
+    if (SIN(ef) === 'ETIQUETAS') { const st = estadoVis(D, n, ef); if (st) f.letras = (f.letras || []).concat({x: cx, l: st.nom}); continue; }
+    const sn = senalDe(D, e); if (!sn) continue;
+    if (sn.desconocida) desconocidas.set(sn.desconocida, (desconocidas.get(sn.desconocida) || 0) + 1);
+    f.it.push({...sn, lado: LADO[col], cx, caja: c});
+  }
+  // informativas dibujadas con rellenos (sin bloque): rectángulo de color con textos encima
+  const rellenos = ents.filter(e => e.tipo === 'HATCH').map(e => ({e, c: cajaEnt(D, e), col: colorDe(e)})).filter(o => o.c && o.col);
+  for (const r of rellenos) {
+    const cx = (r.c[0] + r.c[2]) / 2, cy = (r.c[1] + r.c[3]) / 2, col = colDe(cx), f = filaDe(cy);
+    if (!f || col < 1 || col > 4) continue;
+    if (f.it.some(i => i.caja && cx > i.caja[0] && cx < i.caja[2] && cy > i.caja[1] && cy < i.caja[3])) continue;   // es parte de una señal
+    const dentro = textos.filter(t => t.x >= r.c[0] - 1 && t.x <= r.c[2] + 1 && t.y >= r.c[1] - 1 && t.y <= r.c[3] + 1 && !KM.test(t.t));
+    dentro.forEach(t => { t.usado = true; });
+    const ls = dentro.sort((a, b) => b.y - a.y).flatMap(t => t.t.split('\n'));
+    const wh = [(r.c[2] - r.c[0]) / s, (r.c[3] - r.c[1]) / s];
+    // azul vertical sin texto: es una señal de servicios (parada de ómnibus, la más común)
+    if (!ls.length && r.col === 'azul' && wh[1] > wh[0] * 1.2) { f.it.push({cod: 'I-24', lado: LADO[col], cx, caja: r.c}); continue; }
+    f.it.push({cod: 'INF', lay: {dis: disInf(r.col, '', ls)}, lado: LADO[col], cx, caja: r.c, _inf: true, _wh: wh});
+  }
+  // textos de la fila: OBS. (medidas y observaciones), letras sueltas y leyendas junto a las señales
+  for (const t of textos) {
+    if (t.usado || KM.test(t.t) || PK.test(t.t)) continue;
+    const col = colDe(t.x + 0.5), f = filaDe(t.y - (t.e.tipo === 'MTEXT' ? 0 : 0)); if (!f || col < 1) continue;
+    if (col === 5) { const md = medNorm(t.t); if (md) (f.meds || (f.meds = [])).push(md); else (f.obs || (f.obs = [])).push(t.t.replace(/\n/g, ' ')); continue; }
+    if (/^(N|T|R|P|CH|M|M1|I|E)$/.test(t.t.trim())) { f.letras = (f.letras || []).concat({x: t.x, l: t.t.trim()}); continue; }
+    // leyenda dentro de la columna: va a la señal más cercana de esa columna
+    const cerca = f.it.filter(i => i.lado === LADO[col]).sort((a, b) => Math.abs(a.cx - t.x) - Math.abs(b.cx - t.x))[0];
+    if (cerca && cerca._inf && cerca.lay) cerca.lay.dis.el.push(...disInf('azul', '', [t.t]).el);
+    else if (cerca && !cerca.ley) cerca.ley = t.t; else if (cerca) cerca.ley += '\n' + t.t;
+  }
+  // a registros de la app
+  const items = []; let ord = 0; const t0 = Date.now();
+  for (const f of filas) {
+    const pk = PK.exec(f.km);
+    if (pk) { items.push({id: 'i' + t0.toString(36) + (ord++), t: t0 + ord, prog: pk[1] + '.000', lado: 'I', cod: 'PK', val: pk[1], ley: '', est: '', med: '', obs: (f.obs || []).join(' · '), fotos: []}); continue; }
+    const m = KM.exec(f.km), prog = m ? m[1] + '.' + m[2].padStart(3, '0').slice(-3) : f.km;
+    const meds = (f.meds || []).slice(), obs = (f.obs || []).join(' · ');
+    f.it.sort((a, b) => a.cx - b.cx).forEach((sn, k) => {
+      // la medida de OBS. va a la pantalla rectangular / informativa de la fila
+      let med = sn.med || '';
+      if (meds.length && (sn.cod === 'INF' || sn.cod === 'E-PA' || sn.cod === 'R-00' || sn.cod === 'E-DE')) med = meds.shift();
+      if (sn.cod === 'INF' && sn.lay && sn.lay.dis) {
+        const mm = MEDIDA.exec(med); if (mm) { sn.lay.dis.fondo.w = +mm[1].replace(',', '.'); sn.lay.dis.fondo.h = +mm[2].replace(',', '.'); }
+        else if (sn._wh) { const [w, h] = sn._wh, k2 = w / h; sn.lay.dis.fondo.h = +(sn.lay.dis.fondo.w / k2).toFixed(2); }
+      }
+      const letra = (f.letras || []).sort((a, b) => Math.abs(a.x - sn.cx) - Math.abs(b.x - sn.cx))[0];
+      items.push({id: 'i' + t0.toString(36) + (ord++), t: t0 + ord, prog, lado: sn.lado, cod: sn.cod, val: sn.val || '', pic: sn.pic || null, ley: sn.ley || '', est: sn.est || (letra ? letra.l : ''),
+        med, obs: k === 0 ? obs : '', fotos: [], rot: 0, esp: false, kmAuto: false, lay: sn.lay});
+    });
+    if (!f.it.length && obs) items.push({id: 'i' + t0.toString(36) + (ord++), t: t0 + ord, prog, lado: 'D', cod: 'E-DE', val: '', ley: '', est: '', med: '', obs, fotos: [], _soloObs: true});
+  }
+  // las filas de relleno de la plantilla (PK 00, PK sin señales alrededor) no van
+  const kmN = i => { const m = /^(\d+)\.(\d{3})$/.exec(i.prog || ''); return m ? +m[1] * 1000 + +m[2] : NaN; };
+  const ks = items.filter(i => i.cod !== 'PK' && !i._soloObs).map(kmN).filter(isFinite), k0 = Math.min(...ks) - 1000, k1 = Math.max(...ks) + 1000;
+  const fuera = i => i.cod === 'PK' && (!+i.val || !(kmN(i) >= k0 && kmN(i) <= k1));
+  return {items: items.filter(i => !i._soloObs && !fuera(i)), filas: filas.length, desconocidas: [...desconocidas.entries()], nombre: nombreArchivo};
+}
+// color de un relleno: azul o verde de informativa (si no, no es una informativa)
+function colorDe(e) {
+  let r, g, b; const tc = val(e, 420);
+  if (tc !== undefined) { const v = +tc; r = v >> 16 & 255; g = v >> 8 & 255; b = v & 255; }
+  else { const a = num(e, 62, 256); if (a < 1 || a > 255 || !window.ACI_RGB) return null; const h = window.ACI_RGB.substr((a - 1) * 6, 6); r = parseInt(h.slice(0, 2), 16); g = parseInt(h.slice(2, 4), 16); b = parseInt(h.slice(4, 6), 16); }
+  if (b > 120 && b > r + 60 && b > g + 30) return 'azul';
+  if (g > 100 && g > r + 40 && g > b + 40) return 'verde';
+  return null;
+}
+
+window.IMPORTAR_DXF = {leer, leerDXF, _int: {estadoVis, nombreEf, espejada, cajaEnt, senalDe}};
+})();

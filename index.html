@@ -264,8 +264,8 @@ dialog::backdrop{background:#0008}
   <div class="mb">
     <div class="row" style="flex-wrap:wrap;gap:8px;margin-bottom:14px">
       <button class="ghost" id="pNuevo">+ Nuevo proyecto</button>
-      <button class="ghost" id="pImp">⬆ Importar proyecto (.json)</button>
-      <input type="file" id="pImpF" accept=".json,application/json,application/octet-stream,*/*" hidden>
+      <button class="ghost" id="pImp">⬆ Importar proyecto (.dxf o .json)</button>
+      <input type="file" id="pImpF" accept=".dxf,.json,application/json,application/dxf,image/vnd.dxf,application/octet-stream,*/*" hidden>
     </div>
     <div class="two">
       <div><label class="l" for="pNom">Nombre corto (para la lista)</label><input type="text" id="pNom" placeholder="ej. 39 - 019k650 - 101k600 - 2026 - A"></div>
@@ -343,6 +343,7 @@ dialog::backdrop{background:#0008}
 <script src="mapa.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
 <script src="escudo.js"></script>
+<script src="importar.js"></script>
 <script src="app.js"></script>
 <script src="dxf.js"></script>
 </body>
