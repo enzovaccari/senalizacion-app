@@ -136,16 +136,21 @@ function renderTabla() {
   const p = proy();
   $('#tit').textContent = 'Planilla · ' + titulo(p);
   const n = p.items.filter(i => i.cod !== 'PK').length;
-  $('#cnt').textContent = n + (n === 1 ? ' señal' : ' señales');
+  $('#cnt').textContent = n + (n === 1 ? ' señal' : ' señales') + ((p.laminas || []).length ? ` · ${p.laminas.length} lámina${p.laminas.length > 1 ? 's' : ''}` : '');
   $('#sub').textContent = [p.fecha, p.equipo].filter(Boolean).join(' · ');
   const tb = $('#tabla tbody');
   if (!p.items.length) { tb.innerHTML = `<tr><td colspan="6" class="empty"><b>Todavía no hay señales</b>Cargá la primera con el formulario. Se ordenan solas por Km.</td></tr>`; return; }
   const cell = arr => `<div class="cell">${arr.map(({it, mir}) => { const s = sen(it.cod); const m = espejo(mir, s, it);
     return `<span class="sg${F.edit === it.id ? ' ed' : ''}" data-id="${esc(it.id)}" title="${esc(it.cod + ' ' + s.nom)}">${svgSen(s, it.val, 44, m, picDe(it), it.lay, it.rot)}${it.est ? `<span class="lt" title="${esc(letDesc(it.est))}">${esc(it.est)}</span>` : ''}${it.ley ? `<span class="cap">${esc(it.ley)}</span>` : ''}${it.fotos && it.fotos.length ? '📷' : ''}</span>`; }).join('')}</div>`;
-  tb.innerHTML = filas(p).map(r => r.pk
+  // láminas en planta intercaladas en su lugar (como van a salir en el PDF)
+  const L = (p.laminas || []).slice().sort((x, y) => window.LAM.orden(x) - window.LAM.orden(y)); let li = 0;
+  const filaLam = l => `<tr class="lamrow"><td colspan="6"><button class="lamb" data-lam="${esc(l.id)}"><span class="lamth">${window.LAM.svg(l, {rotulo: false})}</span><span><b>📐 Lámina en planta: ${esc(l.nombre)}</b><small>${l.km ? 'Km ' + esc(l.km) : l.tras ? 'después del Km ' + esc(l.tras) : ''} · ${l.el.filter(e => e.t === 'sen').length} señales · tocá para verla y editarla</small></span></button></td></tr>`;
+  const antes = r => { let s = ''; const n = r.pk ? itemNum(r.pk) : progNum(r.prog); while (li < L.length && window.LAM.orden(L[li]) < n) s += filaLam(L[li++]); return s; };
+  tb.innerHTML = filas(p).map(r => antes(r) + (r.pk
     ? `<tr><td class="km"><span class="sg${F.edit === r.pk.id ? ' ed' : ''}" data-id="${esc(r.pk.id)}"><span class="pk">PK ${esc(r.pk.val)}</span>${r.pk.est ? `<span class="lt">${esc(r.pk.est)}</span>` : ''}</span></td><td class="c"></td><td class="izq"></td><td></td><td class="c"></td><td class="meta">${esc(r.pk.obs || '')}</td></tr>`
-    : `<tr><td class="km">${esc(r.prog)}</td><td class="c">${cell(r.LI)}</td><td class="izq">${cell(r.I)}</td><td>${cell(r.D)}</td><td class="c">${cell(r.LD)}</td><td class="meta">${esc(r.obs.join(' · '))}</td></tr>`).join('');
+    : `<tr><td class="km">${esc(r.prog)}</td><td class="c">${cell(r.LI)}</td><td class="izq">${cell(r.I)}</td><td>${cell(r.D)}</td><td class="c">${cell(r.LD)}</td><td class="meta">${esc(r.obs.join(' · '))}</td></tr>`)).join('') + L.slice(li).map(filaLam).join('');
 }
+document.addEventListener('click', ev => { const b = ev.target.closest('[data-lam]'); if (!b) return; const l = (proy().laminas || []).find(x => x.id === b.dataset.lam); if (l) window.LAM.editar(l); });
 function renderSel() {
   const b = $('#btnSel');
   if (!F.cod) { b.classList.remove('ok'); b.innerHTML = '<span>Tocá para elegir del catálogo</span>'; $('#infRow').style.display = 'none'; return; }
@@ -788,7 +793,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.se
 // cuando termina de cargar la letra DNV se redibujan la planilla y la señal elegida
 if (document.fonts) document.fonts.load('20px DNV').then(() => { renderTabla(); renderSel(); }).catch(() => {});
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-window.__app = {DB, progNum, filas, proy, save};
+window.__app = {DB, progNum, filas, proy, save, renderTabla};
 // una señal sola (para el CAD georreferenciado): centrada en (0, 0) y con su lado mayor de S unidades
 function celdaSuelta(it, S) {
   const s = sen(it.cod), m = espejo(it.lado === 'D' || it.lado === 'LD', s, it), pic = picDe(it), rot = normRot(it.rot), b = caja(s, it.val, m, pic, it.lay, rot);

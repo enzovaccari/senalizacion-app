@@ -220,7 +220,7 @@ function armarEditor() {
       <div class="ledt" id="leAdd"><button class="ghost" data-a="sen">+ Señal</button><button class="ghost" data-a="txt">+ Texto</button><button class="ghost" data-a="lin">+ Línea</button><button class="ghost" data-a="rect">+ Rectángulo</button><button class="ghost" data-a="poste">+ Poste</button><button class="ghost" data-a="cota">+ Cota</button><button class="ghost" data-a="ruta">+ Tramo de ruta</button></div>
       <div id="leProps"></div></div></div></div>`;
   document.body.appendChild(E);
-  $('#leOk').onclick = () => { lam.nombre = $('#leNom').value.trim() || 'Lámina'; lam.km = $('#leKm').value.trim(); if (lam.km) lam.tras = ''; window.__app.save(); E.close(); if (D && D.open) dibLista(); A().toast('Lámina guardada'); };
+  $('#leOk').onclick = () => { lam.nombre = $('#leNom').value.trim() || 'Lámina'; lam.km = $('#leKm').value.trim(); if (lam.km) lam.tras = ''; window.__app.save(); E.close(); if (D && D.open) dibLista(); if (window.__app.renderTabla) window.__app.renderTabla(); A().toast('Lámina guardada'); };
   $('#leZm').onclick = () => { zoom = Math.max(0.6, zoom / 1.3); dibujar(); };
   $('#leZp').onclick = () => { zoom = Math.min(12, zoom * 1.3); dibujar(); };
   $('#leDes').onclick = () => { const s = hist.pop(); if (s) { lam.el = JSON.parse(s); sel = -1; dibujar(); props(); } };
