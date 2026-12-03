@@ -147,7 +147,7 @@ function renderTabla() {
   // la lámina se desglosa en la planilla: una fila por Km con sus señales (en el PDF y el CAD sale como lámina en planta)
   const filaLam = l => {
     const ss = l.el.filter(e => e.t === 'sen'), grupos = new Map();
-    ss.forEach(e => { const k = e.prog || '—'; if (!grupos.has(k)) grupos.set(k, {prog: k, LI: [], I: [], D: [], LD: [], obs: []}); const g = grupos.get(k), ld = e.lado || 'D'; (g[ld] || g.D).push({it: e, mir: ld === 'D' || ld === 'LD'}); if (e.ley) g.obs.push(e.ley.replace(/\n/g, ' ')); });
+    ss.forEach(e => { const k = e.prog || '—'; if (!grupos.has(k)) grupos.set(k, {prog: k, LI: [], I: [], D: [], LD: [], obs: []}); const g = grupos.get(k), ld = e.lado || 'D'; (g[ld] || g.D).push({it: e, mir: ld === 'D' || ld === 'LD'}); if (e.med) g.obs.push(e.med); if (e.ley) g.obs.push(e.ley.replace(/\n/g, ' ')); });
     const gs = [...grupos.values()].sort((x, y) => (progNum(x.prog) || 1e12) - (progNum(y.prog) || 1e12));
     const celda = arr => `<div class="cell">${arr.map(({it, mir}) => { const s = sen(it.cod); return `<span class="sg" data-lam="${esc(l.id)}" title="${esc(it.cod + ' ' + s.nom)}">${svgSen(s, it.val, 44, espejo(mir, s, it), picDe(it), it.lay, it.rot)}${it.est ? `<span class="lt">${esc(it.est)}</span>` : ''}</span>`; }).join('')}</div>`;
     return `<tr class="lamrow"><td colspan="6"><button class="lamb" data-lam="${esc(l.id)}"><span class="lamth">${window.LAM.svg(l, {rotulo: false})}</span><span><b>📐 Lámina en planta: ${esc(l.nombre)}</b><small>${ss.length} señales · en el PDF y el CAD va como lámina · tocá para verla y editarla</small></span></button></td></tr>`
@@ -680,7 +680,7 @@ $('#xCsv').onclick = async () => {
 };
 /* ---------- mapa: KMZ para Google Earth / My Maps ---------- */
 // rótulo en los mapas: Km, letra y, si la señal lleva medidas en OBS., las medidas
-const rotuloMapa = it => (it.cod === 'PK' ? 'PK ' + it.val : it.prog) + (it.est ? ' ' + it.est : '') + (it.med && medEnObs(sen(it.cod)) ? ' · ' + it.med : '') + (/techo/i.test(it.ley || '') ? ' · TECHO' : '');   // parada de techo (chapa 0.50 x 0.30 en la garita)
+const rotuloMapa = it => (it.cod === 'PK' ? 'PK ' + it.val : it.prog) + (it.est ? ' ' + it.est : '') + (it.med && (medEnObs(sen(it.cod)) || it._lam) ? ' · ' + it.med : '') + (/techo/i.test(it.ley || '') ? ' · TECHO' : '');   // parada de techo (chapa 0.50 x 0.30 en la garita)
 // zip sin comprimir (alcanza para un KMZ: KML + íconos PNG)
 const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
 const crc32 = b => { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };

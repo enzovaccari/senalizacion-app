@@ -204,7 +204,7 @@ const CAMPOS = {
   pol: [['c', 'Color', 'col']],
   poste: [['n', 'Postes', 'sel', [['1', '1 poste'], ['2', '2 postes']]], ['rot', 'Giro (°)', 'n'], ['c', 'Color', 'col']],
   cota: [['txt', 'Texto (ej. 150m)', 't'], ['h', 'Altura de letra (mm)', 'n'], ['vert', 'Texto vertical', 'b'], ['c', 'Color', 'col']],
-  sen: [['cod', 'Señal', 'cat'], ['prog', 'Km (para el mapa)', 't'], ['lado', 'Lado', 'sel', [['I', 'Izquierda'], ['D', 'Derecha'], ['LI', 'lat. Izq'], ['LD', 'lat. Der']]], ['val', 'Texto / número', 'area'], ['pic', 'Pictograma (pantallas en blanco)', 'pic'], ['tam', 'Tamaño (mm, lado mayor)', 'n'], ['rot', 'Giro (°)', 'n'], ['esp', 'Espejar pictograma', 'b'], ['est', 'Letra', 't'], ['ley', 'Texto al costado', 'area']]
+  sen: [['cod', 'Señal', 'cat'], ['prog', 'Km (para el mapa)', 't'], ['lado', 'Lado', 'sel', [['I', 'Izquierda'], ['D', 'Derecha'], ['LI', 'lat. Izq'], ['LD', 'lat. Der']]], ['val', 'Texto / número', 'area'], ['pic', 'Pictograma (pantallas en blanco)', 'pic'], ['med', 'Medidas (ej. 2.40 x 1.20)', 't'], ['tam', 'Tamaño (mm, lado mayor)', 'n'], ['rot', 'Giro (°)', 'n'], ['esp', 'Espejar pictograma', 'b'], ['est', 'Letra', 't'], ['ley', 'Texto al costado', 'area']]
 };
 function editar(l) {
   lam = l; sel = -1; hist = []; zoom = Math.min(3, Math.max(1, (innerWidth > 800 ? innerWidth - 340 : innerWidth - 30) / 210 / 3.2));

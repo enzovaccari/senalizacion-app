@@ -578,6 +578,12 @@ function laminas(D, ents, x0, s, filas, rowH, sinPlanilla = false) {
       if (c && c.d < 30) x.prog = c.t.txt.trim().replace(',', '.'); else if (c2 && c2.d < 40) x.prog = c2.t.txt.trim().replace(',', '.');
       x.lado = x.x < ejeX ? 'I' : 'D';
     });
+    // medidas escritas junto a las señales (ej. "2.40 x1.20"): cada una va a la señal más cercana
+    const senL = el.filter(x => x.t === 'sen' && /^(INF|E-|R-00|I-)/.test(x.cod));   // solo las pantallas llevan medida
+    el.filter(x => x.t === 'txt' && MEDIDA.test(x.txt)).forEach(t => {
+      const c = senL.map(x => ({x, d: Math.hypot(t.x - x.x, t.y - x.y)})).sort((a, b) => a.d - b.d)[0];
+      if (c && c.d < 35) c.x.med = medNorm(t.txt);
+    });
     // los rellenos van abajo de las líneas, y estas abajo de textos y señales
     const ord = {pol: 0, lin: 1, poste: 2, txt: 3, sen: 4};
     el.sort((a, b) => ord[a.t] - ord[b.t]);
