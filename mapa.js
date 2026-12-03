@@ -19,7 +19,7 @@ const tieneGps = it => it.lat != null && it.lat !== '' && !isNaN(+it.lat) && it.
 function armar() {
   const d = document.createElement('dialog'); d.id = 'dMapa'; d.className = 'dmapa';
   d.innerHTML = `<div class="mh"><h3 id="mTit">Mapa del proyecto</h3>
-    <button class="ghost" id="mYo">◎ Dónde estoy</button><button class="ghost" id="mAjustar">Ver todas</button><button class="ghost" id="mNueva" aria-pressed="false" style="background:var(--verde2);color:#fff;border-color:var(--verde2)">＋ Agregar señal</button><button class="ghost" id="mNuevaGps">＋ Señal aquí (GPS)</button><button class="ghost" id="mKm">Ubicar por Km las que faltan</button><button class="ghost" id="mBajar">⬇ Bajar mapa de la zona</button><button class="ghost" data-close>Cerrar</button></div>
+    <button class="ghost" id="mYo">◎ Dónde estoy</button><button class="ghost" id="mAjustar">Ver todas</button><button class="ghost" id="mNueva" aria-pressed="false" style="background:var(--verde2);color:#fff;border-color:var(--verde2)">＋ Agregar señal</button><button class="ghost" id="mNuevaGps">＋ Señal aquí (GPS)</button><button class="ghost" id="mKm">Ubicar por Km las que faltan</button><button class="ghost" id="mBajar">⬇ Bajar mapa de la ruta</button><button class="ghost" data-close>Cerrar</button></div>
     <div id="mAviso" class="mAviso" style="display:none"></div><div id="mMapa"></div>`;
   document.body.appendChild(d);
   const st = document.createElement('style');
@@ -87,24 +87,36 @@ const lon2x = (lo, z) => Math.floor((lo + 180) / 360 * 2 ** z);
 const lat2y = (la, z) => { const r = la * Math.PI / 180; return Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * 2 ** z); };
 async function bajarZona() {
   if (!navigator.onLine) { A_.toast('Para bajar el mapa hace falta internet (hacelo en la oficina)'); return; }
-  const pts = []; capa.eachLayer(m => pts.push(m.getLatLng()));
-  if (!pts.length) { const b = mapa.getBounds(); pts.push(b.getNorthWest(), b.getSouthEast(), b.getCenter()); }
-  const set = new Set();
-  for (let z = 12; z <= 17; z++) {
-    const r = z >= 16 ? 1 : 0;   // en los zoom más cercanos, una franja de ~1 tile alrededor de cada señal
-    pts.forEach(p => { const x = lon2x(p.lng, z), y = lat2y(p.lat, z); for (let dx = -r; dx <= r; dx++) for (let dy = -r; dy <= r; dy++) set.add(`${z}/${x + dx}/${y + dy}`); });
-    if (!capa.getLayers().length) { const b = mapa.getBounds(); for (let x = lon2x(b.getWest(), z); x <= lon2x(b.getEast(), z); x++) for (let y = lat2y(b.getNorth(), z); y <= lat2y(b.getSouth(), z); y++) if (set.size < 3000) set.add(`${z}/${x}/${y}`); }
+  // puntos a cubrir: el eje de la ruta del proyecto entre Desde y Hasta (o toda la ruta) + las señales ya puestas
+  const p = A_.proy(), pts = [], pn = window.__app.progNum;
+  const eje = window.GEO && p.ruta ? await window.GEO.cargar(p.ruta) : null;
+  let d = pn(p.desde), h = pn(p.hasta); if (!isNaN(d) && !isNaN(h) && d > h) [d, h] = [h, d];
+  const lo = isNaN(d) ? -Infinity : d - 500, hi = isNaN(h) ? Infinity : h + 500;
+  if (eje) for (const q of eje.tramos) for (let i = 0; i < q.length; i++) {
+    const [a1, o1, k1] = q[i]; if (k1 < lo || k1 > hi) continue; pts.push({lat: a1, lng: o1});
+    const n = q[i + 1]; if (n) for (let t = 1; t < 8; t++) pts.push({lat: a1 + (n[0] - a1) * t / 8, lng: o1 + (n[1] - o1) * t / 8});   // relleno entre vértices
   }
-  const tiles = [...set].slice(0, 3000), urls = [];
+  capa.eachLayer(mk => mk.getLatLng && pts.push(mk.getLatLng()));
+  const porRuta = !!eje && pts.length > 0;
+  if (!pts.length) { const bb = mapa.getBounds(); pts.push(bb.getNorthWest(), bb.getSouthEast(), bb.getCenter()); }
+  const set = new Set();
+  for (let z = 12; z <= 18; z++) {
+    const r = z >= 15 ? 1 : 0;   // franja de un tile a cada lado del eje (en z18 ≈ 120 m, en z17 ≈ 250 m)
+    pts.forEach(q => { const x = lon2x(q.lng, z), y = lat2y(q.lat, z); for (let dx = -r; dx <= r; dx++) for (let dy = -r; dy <= r; dy++) set.add(`${z}/${x + dx}/${y + dy}`); });
+    if (!porRuta && !capa.getLayers().length) { const bb = mapa.getBounds(); for (let x = lon2x(bb.getWest(), z); x <= lon2x(bb.getEast(), z); x++) for (let y = lat2y(bb.getNorth(), z); y <= lat2y(bb.getSouth(), z); y++) if (set.size < 3000) set.add(`${z}/${x}/${y}`); }
+  }
+  const MAX = 12000, tiles = [...set].slice(0, MAX), urls = [];
   tiles.forEach(t => { const [z, x, y] = t.split('/'); urls.push(`https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`); });
   // (el mapa de calles de OpenStreetMap no permite bajarlo en cantidad: se guarda solo lo que ya se miró con internet)
-  if (!confirm(`Se van a guardar ${urls.length} imágenes del mapa (unos ${Math.round(urls.length * 18 / 1024)} MB) para verlo sin internet. ¿Seguir?`)) return;
+  const que = porRuta ? `la Ruta ${p.ruta}${isNaN(d) || isNaN(h) ? ' completa' : ` del Km ${p.desde} al ${p.hasta}`}` : 'la zona que se ve';
+  const mb = Math.round(urls.length * 18 / 1024);
+  if (!confirm(`Se va a guardar el satélite de ${que}: ${urls.length} imágenes (unos ${mb} MB).${set.size > MAX ? ' Es mucho: se baja una parte; poné Desde y Hasta en el proyecto para bajar solo el tramo.' : ''} Conviene hacerlo con wifi. ¿Seguir?`)) return;
   const c = await caches.open('senal-mapas'); let hechas = 0, fallas = 0;
   const btn = $('#mBajar'), cola = urls.slice();
   const trabajar = async () => { while (cola.length) { const u = cola.shift(); try { if (!(await c.match(u))) { const r = await fetch(u, {mode: 'no-cors'}); await c.put(u, r); } } catch (e) { fallas++; } hechas++; if (hechas % 20 === 0) btn.textContent = `⬇ ${Math.round(hechas / urls.length * 100)} %`; } };
-  await Promise.all([1, 2, 3, 4].map(trabajar));
-  btn.textContent = '⬇ Bajar mapa de la zona';
-  A_.toast(fallas ? `Mapa guardado (faltaron ${fallas} imágenes)` : 'Satélite de la zona guardado: elegí la capa Satélite para verlo sin internet');
+  await Promise.all([1, 2, 3, 4, 5, 6].map(trabajar));
+  btn.textContent = '⬇ Bajar mapa de la ruta';
+  A_.toast(fallas ? `Mapa guardado (faltaron ${fallas} imágenes: volvé a tocar el botón para completarlas)` : 'Satélite guardado: elegí la capa Satélite para verlo sin internet');
 }
 let A_ = null;
 // abre el mapa; si se está editando una señal sin ubicación, tocar el mapa la ubica ahí
