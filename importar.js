@@ -249,18 +249,18 @@ function senalDe(D, e) {
   return de(ef, {desconocida: ef + (st ? ' · ' + st.nom : '')});
 }
 // confirmación de destinos (verde 2.40 x 1.20), como la del catálogo: flecha y rutero a la izquierda
-// separados por una raya, y un renglón por destino con su distancia, con rayas entre renglones
+// separados por una raya, y un renglón por destino con su distancia; una sola raya horizontal separa el primer destino del resto
 function confirmacion(filas, ruta) {
   const w = 2.4, h = 1.2, n = Math.max(1, filas.length), xd = -0.72, alto = (h - 0.12) / n, letra = +Math.min(0.15, alto * 0.42).toFixed(3);
   const el = [{t: 'ln', x: xd, y: 0, len: +(h - 0.12).toFixed(3), w: 0.04, rot: 90},
-    {t: 'g', cod: 'H17_00', x: -0.96, y: -0.26, tam: 0.34, rot: 0}];
-  if (ruta) el.push({t: 'g', cod: 'E17_00', x: -0.96, y: 0.28, tam: 0.3, lbl: String(ruta)});
+    {t: 'g', cod: 'H17_00', x: -0.96, y: -0.3, tam: 0.3, rot: 0}];
+  if (ruta) el.push({t: 'g', cod: 'E17_00', x: -0.96, y: 0.17, tam: 0.42, lbl: String(ruta)});   // rutero bien visible
   const largo = Math.max(6, ...filas.map(f => String(f[0]).length));   // todos los renglones con la misma letra, que entre el más largo
   filas.forEach(([d, k], i) => {
     const y = +(-h / 2 + 0.06 + alto * (i + 0.5)).toFixed(3);
     el.push({t: 'txt', txt: d, x: 0.02, y, h: Math.min(letra, +(1.3 / (largo * 0.85)).toFixed(3)), rot: 0});
     if (k) el.push({t: 'txt', txt: k, x: 1.02, y, h: letra, rot: 0});
-    if (i) el.push({t: 'ln', x: +((xd + w / 2 - 0.05) / 2).toFixed(3), y: +(-h / 2 + 0.06 + alto * i).toFixed(3), len: +(w / 2 - 0.05 - xd).toFixed(3), w: 0.025, rot: 0});
+    if (i === 1) el.push({t: 'ln', x: +((xd + w / 2 - 0.05) / 2).toFixed(3), y: +(-h / 2 + 0.06 + alto * i).toFixed(3), len: +(w / 2 - 0.05 - xd).toFixed(3), w: 0.025, rot: 0});
   });
   return {fondo: {color: 'verde', forma: 'rect', w, h}, el};
 }
