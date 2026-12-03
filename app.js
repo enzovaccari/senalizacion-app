@@ -74,7 +74,7 @@ const itemNum = it => it.cod === 'PK' ? (it.prog ? progNum(it.prog) : (+it.val |
 const {svgSen, pngSen, caja, SPAN} = window.DIBUJO;
 
 /* ---------- estado de la pantalla ---------- */
-const F = {lado: 'D', est: 'N', cod: null, pic: null, rot: 0, esp: false, fotos: [], lat: null, lon: null, edit: null};
+const F = {lado: 'D', est: '', cod: null, pic: null, rot: 0, esp: false, fotos: [], lat: null, lon: null, edit: null};
 // pictograma encima de una pantalla en blanco; "Espejar" en esas pantallas da vuelta solo el pictograma
 const picDe = it => { if (!it || !it.pic) return null; const ps = sen(it.pic); return it.esp && sen(it.cod).pl ? {...ps, _esp: true} : ps; };
 // "Espejar" es solo para pictogramas: las señales con texto o número no se espejan
@@ -174,7 +174,7 @@ function renderFotos() {
   });
 }
 function limpiar(mantener = true) {
-  F.cod = mantener ? F.cod : null; if (!mantener) F.pic = null; F.fotos = []; F.lat = F.lon = null; F.edit = null; F.rot = 0; F.esp = false; F.kmAuto = false;
+  F.cod = mantener ? F.cod : null; if (!mantener) F.pic = null; F.fotos = []; F.lat = F.lon = null; F.edit = null; F.rot = 0; F.esp = false; F.kmAuto = false; F.est = ''; segSet('#segEst', '');   // cada señal nueva arranca sin letra
   $('#inVal').value = ''; $('#inLey').value = ''; $('#inObs').value = ''; $('#inMed').value = '';
   if (F.cod && sen(F.cod).med) { $('#inMed').value = sen(F.cod).med; $('#inMed').dataset.auto = '1'; }
   $('#gpsTxt').textContent = ''; $('#formTit').textContent = 'Nueva señal'; $('#btnGuardar').textContent = 'Guardar señal'; $('#edBar').style.display = 'none';
