@@ -540,11 +540,8 @@ $('#pImpF').onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
   if (/\.dxf$/i.test(f.name)) { await importarDXF(f); e.target.value = ''; return; }
   try {
-    const j = JSON.parse(await f.text()); if (!j.proyecto || !Array.isArray(j.proyecto.items)) throw 0;
-    const p = j.proyecto; p.id = uid(); p.nombre += ' (importado)';
-    for (const [id, d] of Object.entries(j.fotos || {})) await fotoPut(id, d);
-    for (const c of j.custom || []) if (!DB.custom.some(x => x.cod === c.cod)) DB.custom.push(c);
-    DB.proyectos.push(p); DB.actual = p.id; save(); renderProys(); limpiar(false); $('#dProy').close(); toast('Proyecto importado');
+    const j = JSON.parse(await f.text());
+    if (await abrirRespaldo(j, 'del archivo')) { $('#dProy').close(); toast('Proyecto importado'); }
   } catch (err) { toast('Ese archivo no es un respaldo válido'); }
   e.target.value = '';
 };
@@ -795,12 +792,90 @@ ${pks.length ? `<Folder><name>Postes kilométricos (${pks.length})</name>${pks.m
   await entregar(zip(archivos), nomArch(p, 'kmz'));
   const sin = todasSenales(p).length - con.length; if (sin) setTimeout(() => toast(`${sin} señal(es) sin GPS no van en el mapa`), 1500);
 };
-$('#xJson').onclick = async () => {
-  const p = proy(), fotos = {};
-  for (const it of p.items) for (const id of it.fotos || []) { const d = await fotoGet(id); if (d) fotos[id] = d; }
+// respaldo completo de un proyecto (señales, láminas, fotos y señales propias)
+async function respaldoDe(p, conFotos = true) {
+  const fotos = {};
+  if (conFotos) for (const it of p.items) for (const id of it.fotos || []) { const d = await fotoGet(id); if (d) fotos[id] = d; }
   const used = new Set(p.items.map(i => i.cod));
-  await entregar(new Blob([JSON.stringify({app: 'senalizacion', v: 1, proyecto: p, fotos, custom: DB.custom.filter(c => used.has(c.cod))})], {type: 'application/json'}), nomArch(p, 'json'));
-};
+  return {app: 'senalizacion', v: 1, proyecto: p, fotos, custom: DB.custom.filter(c => used.has(c.cod))};
+}
+$('#xJson').onclick = async () => { const p = proy(); await entregar(new Blob([JSON.stringify(await respaldoDe(p))], {type: 'application/json'}), nomArch(p, 'json')); };
+
+/* ---------- lugar en común de proyectos (api/proyectos.js, con el código del equipo) ---------- */
+const nomComun = p => (nombreDNV(p) || p.nombre || 'proyecto');
+function codigoEquipo(otra) {
+  if (DB.codigoEquipo && !otra) return DB.codigoEquipo;
+  const c = prompt(otra ? 'Ese código no es el del equipo. Escribilo de nuevo:' : 'Código del equipo (se pide una sola vez):'); if (!c) return null;
+  DB.codigoEquipo = c.trim(); save(); return DB.codigoEquipo;
+}
+async function api(metodo, q = '', cuerpo) {
+  for (let i = 0; i < 2; i++) {
+    const cod = codigoEquipo(i > 0); if (!cod) throw new Error('sin código');
+    const r = await fetch('/api/proyectos' + q, {method: metodo, headers: {'x-codigo': cod, ...(cuerpo ? {'Content-Type': 'application/json'} : {})}, body: cuerpo ? JSON.stringify(cuerpo) : undefined});
+    if (r.status === 401) { DB.codigoEquipo = ''; continue; }
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'error ' + r.status);
+    return r.json();
+  }
+  throw new Error('código incorrecto');
+}
+// subir (o dejar pendiente si no hay internet: se sube sola cuando vuelve la conexión)
+async function subirComun(p, silencio) {
+  const pend = DB.pendComun || (DB.pendComun = []);
+  if (!navigator.onLine) { if (!pend.includes(p.id)) pend.push(p.id); save(); if (!silencio) toast('Sin internet: queda guardado acá y se sube solo cuando haya conexión'); return false; }
+  try {
+    let datos = await respaldoDe(p), sinFotos = false;
+    if (JSON.stringify(datos).length > 4.2e6) { datos = await respaldoDe(p, false); sinFotos = true; }   // el lugar en común acepta hasta ~4 MB
+    const r = await api('PUT', '', {nombre: nomComun(p), datos});
+    p.comun = {nombre: r.nombre, fecha: new Date().toISOString()}; DB.pendComun = pend.filter(x => x !== p.id); save();
+    if (!silencio) toast(`Guardado en común: ${r.nombre}` + (sinFotos ? ' (sin las fotos, pesaban demasiado)' : ''));
+    return true;
+  } catch (e) {
+    if (!pend.includes(p.id)) pend.push(p.id); save();
+    if (!silencio) toast(e.message === 'sin código' ? 'Falta el código del equipo' : 'No se pudo subir ahora: queda pendiente y se reintenta solo');
+    return false;
+  }
+}
+async function subirPendientes() {
+  const pend = (DB.pendComun || []).slice(); if (!pend.length || !navigator.onLine || !DB.codigoEquipo) return;
+  let n = 0; for (const id of pend) { const p = DB.proyectos.find(x => x.id === id); if (!p) { DB.pendComun = DB.pendComun.filter(x => x !== id); continue; } if (await subirComun(p, true)) n++; }
+  if (n) toast(`${n} proyecto${n > 1 ? 's' : ''} subido${n > 1 ? 's' : ''} al lugar en común`);
+}
+addEventListener('online', () => setTimeout(subirPendientes, 1500));
+// abrir un respaldo: si el proyecto ya está en este equipo se actualiza, si no se agrega
+async function abrirRespaldo(j, origen) {
+  if (!j || !j.proyecto || !Array.isArray(j.proyecto.items)) throw new Error('no es un proyecto de la app');
+  const p = j.proyecto;
+  for (const [id, d] of Object.entries(j.fotos || {})) await fotoPut(id, d);
+  for (const c of j.custom || []) if (!DB.custom.some(x => x.cod === c.cod)) DB.custom.push(c);
+  const i = DB.proyectos.findIndex(x => x.id === p.id);
+  if (i >= 0) { if (!(await confirmar(`"${DB.proyectos[i].nombre}" ya está en este equipo. ¿Reemplazarlo por el ${origen}?`, 'Reemplazar'))) return false; DB.proyectos[i] = p; }
+  else DB.proyectos.push(p);
+  DB.actual = p.id; save(); renderProys(); limpiar(false); return true;
+}
+async function verComun() {
+  let d = $('#dComun');
+  if (!d) { d = document.createElement('dialog'); d.id = 'dComun'; document.body.appendChild(d); }
+  d.innerHTML = `<div class="mh"><h3>☁ Proyectos en común</h3><button class="ghost" data-close>Cerrar</button></div><div class="mb"><div id="cLista">Buscando…</div></div>`;
+  d.querySelector('[data-close]').onclick = () => d.close(); d.showModal();
+  const L = d.querySelector('#cLista');
+  if (!navigator.onLine) { L.innerHTML = '<div class="empty"><b>Sin internet</b>Los proyectos en común se ven con conexión. Lo que guardes ahora se sube solo después.</div>'; return; }
+  let lista; try { lista = await api('GET'); } catch (e) { L.innerHTML = `<div class="empty"><b>No se pudo abrir</b>${esc(e.message)}</div>`; return; }
+  const pend = (DB.pendComun || []).map(id => DB.proyectos.find(p => p.id === id)).filter(Boolean);
+  L.innerHTML = (pend.length ? `<div class="hint" style="margin-bottom:8px">Pendientes de subir (sin internet): ${pend.map(p => esc(p.nombre)).join(', ')}</div>` : '')
+    + (lista.length ? lista.map((b, i) => `<div class="row" style="border-bottom:1px solid var(--line);padding:8px 0;align-items:center;flex-wrap:wrap;gap:6px"><div style="flex:1 1 220px"><b>${esc(b.nombre)}</b><br><small style="color:var(--mute)">${new Date(b.fecha).toLocaleString('es-UY')} · ${Math.max(1, Math.round(b.tam / 1024))} KB</small></div><button class="ghost" data-ab="${i}">Abrir</button><button class="ghost" data-ba="${i}">Descargar</button><button class="danger" data-bo="${i}">Borrar</button></div>`).join('')
+      : '<div class="empty"><b>Todavía no hay proyectos en común</b>Guardá uno desde Proyecto → ☁ Guardar en común.</div>');
+  L.onclick = async ev => {
+    const b = ev.target.closest('button'); if (!b) return; const x = lista[+(b.dataset.ab ?? b.dataset.ba ?? b.dataset.bo)]; if (!x) return;
+    try {
+      if (b.dataset.bo != null) { if (!(await confirmar(`¿Borrar "${x.nombre}" del lugar en común para todos? Las copias que haya en cada equipo no se tocan.`))) return; await api('DELETE', '?url=' + encodeURIComponent(x.url)); toast('Borrado del lugar en común'); verComun(); return; }
+      toast('Bajando…'); const j = await api('GET', '?ver=' + encodeURIComponent(x.url));
+      if (b.dataset.ba != null) { await entregar(new Blob([JSON.stringify(j)], {type: 'application/json'}), x.nombre + '.json'); return; }
+      if (await abrirRespaldo(j, 'del lugar en común')) { d.close(); $('#dProy').open && $('#dProy').close(); toast('Abierto: ' + x.nombre + '. Editalo y volvé a guardarlo en común cuando quieras'); }
+    } catch (e) { toast('No se pudo: ' + e.message); }
+  };
+}
+$('#pComunSub').onclick = () => subirComun(proy());
+$('#pComunVer').onclick = verComun;
 
 /* ---------- mapa (mapa.js) ---------- */
 // trabajar sobre el mapa: tocar donde va una señal nueva; el Km y el lado salen del eje de la ruta
@@ -825,7 +900,7 @@ $('#btnMapa').onclick = () => window.abrirMapa({nuevaEn, kmDe, proy, sen, svgSen
 
 /* ---------- arranque ---------- */
 segSet('#segLado', F.lado); renderLetras();
-idbOpen().then(() => { renderProys(); renderRecent(); limpiar(false); ejeProy(); });   // el eje de la ruta queda guardado para usarlo sin internet
+idbOpen().then(() => { setTimeout(subirPendientes, 4000); renderProys(); renderRecent(); limpiar(false); ejeProy(); });   // el eje de la ruta queda guardado para usarlo sin internet
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 // cuando termina de cargar la letra DNV se redibujan la planilla y la señal elegida
 if (document.fonts) document.fonts.load('20px DNV').then(() => { renderTabla(); renderSel(); }).catch(() => {});
