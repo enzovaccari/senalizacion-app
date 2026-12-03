@@ -59,6 +59,12 @@ function extras(s, val, picS, lay) {
     return out;
   }
   const v = String(val || '').trim();
+  // velocidad: número grande y "km/h" chico abajo, como en las láminas de la DNV
+  if (s.cod === 'R-19' && !picS && v && !v.includes('\n')) {
+    out.textos.push({txt: v, x: 0, y: -6, s: Math.min(54, 80 / (v.length * 0.62))});
+    if (/^\d+$/.test(v)) out.textos.push({txt: 'km/h', x: 0, y: 27, s: 14});
+    return out;
+  }
   if (s.cod === 'R-17') { if (v) out.textos.push({txt: v, x: 0, y: -16, s: Math.min(24, 60 / Math.max(2, v.length * 0.6))}); return out; }
   if (!s.pl && !s.var) return out;
   const [zw, zh] = ZONA[s.cod] || [56, 56];
