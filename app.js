@@ -215,7 +215,16 @@ $('#btnCancel').onclick = () => limpiar(true);
 /* ---------- progresiva por GPS (geo.js: ejes de las rutas calibrados con los postes) ---------- */
 const ejeProy = () => window.GEO ? window.GEO.cargar(proy().ruta) : Promise.resolve(null);
 // Km de un punto: null si la ruta no tiene eje o el punto está lejos de la ruta
-async function kmDe(lat, lon) { const e = await ejeProy(), r = e && window.GEO.km(e, lat, lon); return r && r.dist < 150 ? r : null; }
+// si el proyecto todavía no tiene ruta, la saca de la ubicación y la anota en el proyecto
+async function kmDe(lat, lon) {
+  if (!window.GEO) return null;
+  const p = proy();
+  if (!String(p.ruta || '').trim()) {
+    const c = await window.GEO.rutaCerca(lat, lon); if (!c) return null;
+    p.ruta = String(c.ruta); save(); toast('Ruta ' + c.ruta + ' (sacada de la ubicación)'); return c;
+  }
+  const e = await ejeProy(), r = e && window.GEO.km(e, lat, lon); return r && r.dist < 150 ? r : null;
+}
 // una señal movida (GPS o mapa): si su Km venía del GPS, se recalcula; si lo escribieron a mano, se respeta
 async function actualizarKm(it) {
   if (!it.kmAuto || it.lat == null) return false;
@@ -702,7 +711,12 @@ async function nuevaEn(lat, lon) {
   $('#gpsTxt').textContent = `Ubicación ${F.lat.toFixed(5)}, ${F.lon.toFixed(5)}`;
   const r = await kmDe(F.lat, F.lon);
   if (r) { $('#inProg').value = window.GEO.texto(r.km); F.kmAuto = true; $('#inProg').dispatchEvent(new Event('change')); if (r.lado) { F.lado = r.lado; segSet('#segLado', r.lado); } }
-  else toast(proy().ruta ? 'Fuera de los tramos con postes: escribí el Km' : 'Poné el número de ruta en el proyecto para calcular el Km solo');
+  else {
+    const otra = window.GEO && await window.GEO.rutaCerca(F.lat, F.lon);
+    toast(!proy().ruta ? 'Ese punto no está sobre una ruta nacional con postes: escribí el Km'
+      : otra && String(otra.ruta) !== String(window.GEO.numRuta(proy().ruta)) ? `Ese punto está sobre la Ruta ${otra.ruta}, no la ${proy().ruta} del proyecto: escribí el Km`
+      : 'Ese punto está lejos del eje de la ruta o en un tramo sin postes: escribí el Km');
+  }
   volverAlMapa = true;
   $('#btnSel').click();   // elegir la señal
 }
@@ -723,5 +737,5 @@ function celdaSuelta(it, S) {
   const k = S / Math.max(b.w, b.h), vw = b.w * k, vh = b.h * k, vx = -vw / 2, vy = -vh / 2;
   return {s, it, m, rot, k, cx: vx - b.x0 * k, cy: vy - b.y0 * k, vx, vy, vw, vh, cap: null, pic};
 }
-window.APP = {leerNombre, nombreDNV, proy, paginar, layoutCelda, cajaRotulo, G, HEADS, nomArch, entregar, celdaSuelta, rotuloMapa, sen, LADOS, toast};
+window.APP = {leerNombre, nombreDNV, kmDe, proy, paginar, layoutCelda, cajaRotulo, G, HEADS, nomArch, entregar, celdaSuelta, rotuloMapa, sen, LADOS, toast};
 }

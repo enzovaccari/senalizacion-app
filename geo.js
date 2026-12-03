@@ -48,6 +48,18 @@ function punto(eje, m, lado) {
   }
   return null;
 }
+// qué ruta pasa por un punto: busca entre las rutas cuya zona lo contiene la más cercana (a menos de 150 m)
+let cajas = null;
+async function rutaCerca(la, lo, max = 150) {
+  if (!cajas) { try { cajas = await (await fetch('ejes/cajas.json')).json(); } catch (e) { return null; } }
+  const m = 0.003; let mejor = null;
+  for (const [n, [a1, o1, a2, o2]] of Object.entries(cajas)) {
+    if (la < a1 - m || la > a2 + m || lo < o1 - m || lo > o2 + m) continue;
+    const r = km(await cargar(n), la, lo);
+    if (r && r.dist < max && (!mejor || r.dist < mejor.dist)) mejor = {...r, ruta: +n};
+  }
+  return mejor;
+}
 const texto = m => { const r = Math.round(m); return Math.floor(r / 1000) + '.' + String(r % 1000).padStart(3, '0'); };
-window.GEO = {cargar, km, punto, texto, numRuta};
+window.GEO = {cargar, km, punto, texto, numRuta, rutaCerca};
 })();
