@@ -522,7 +522,7 @@ function cajaRotulo(p, lam) {
     t(L + 12, cy(3), 2.2, 'Proyecto'), t(L + 36, cy(3), 2.4, p.proyF || ''), t(L + 76, cy(3), 2.8, p.proy || ''),
     t(L + 12, cy(4), 2.2, 'Supervisión'), t(L + 36, cy(4), 2.4, p.supF || ''), t(L + 76, cy(4), 2.8, p.sup || ''),
     t(L + 12, cy(5), 2.2, 'Ejecución'), t(L + 36, cy(5), 2.4, p.ejeF || ''), t(L + 76, cy(5), 2.8, p.eje || '-'),
-    t((M + R) / 2 + 7.5, T + h * 1.3, 3.4, 'Ministerio de Transporte y Obras Públicas', 'c', true, '#1a3fd6'), t((M + R) / 2 + 7.5, T + h * 2.9, 3.4, 'División Seguridad en el Tránsito', 'c', true, '#1a3fd6'),
+    t(M + 15.5, T + h * 1.25, 3.8, 'Ministerio de Transporte y Obras Públicas', 'l', true, '#0000a5'), t(M + 15.5, T + h * 2.85, 3.8, 'División Seguridad en el Tránsito', 'l', true, '#0000a5'),
     t(M + 23, cy(4), 2.2, 'Archivo'), t(M + 58, cy(4), 2.2, 'Lámina'), t(M + 82.5, cy(4), 2.2, 'Lic/OT'),
     t(M + 23, cy(5), 2.8, tit), t(M + 58, cy(5), 2.8, String(lam).padStart(2, '0')), t(M + 82.5, cy(5), 2.8, p.lic || '')];
   return {lines, txt, fill: [L, T, M - L, h * 2], escudo: {x: M + 2.5, y: T + 1.4, h: h * 4 - 2.8}};
