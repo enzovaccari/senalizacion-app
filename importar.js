@@ -271,12 +271,14 @@ function servicio(cod) {
 // "A 500m PUENTE ANGOSTO" -> "A 500m\nPUENTE ANGOSTO"
 function partir(t) {
   t = String(t || '').replace(/\s+/g, ' ').trim();
-  const m = /^(A\s*\d+[.,]?\d*\s*k?m)\s+(.*)$/i.exec(t), ls = m ? [m[1]] : [], resto = (m ? m[2] : t).split(' ');
-  // renglones cortos y parejos, como se rotulan las pantallas (no más de ~10 letras)
-  let cur = '';
-  for (const w of resto) { if (cur && (cur + ' ' + w).length > 8) { ls.push(cur); cur = w; } else cur = cur ? cur + ' ' + w : w; }
-  if (cur) ls.push(cur);
-  return ls.join('\n');
+  const m = /^(A\s*\d+[.,]?\d*\s*k?m)\s+(.*)$/i.exec(t), resto = (m ? m[2] : t).split(' ');
+  // renglones cortos y parejos, como se rotulan las pantallas: 3 renglones como máximo
+  for (let ancho = 8; ; ancho++) {
+    const ls = m ? [m[1]] : []; let cur = '';
+    for (const w of resto) { if (cur && (cur + ' ' + w).length > ancho) { ls.push(cur); cur = w; } else cur = cur ? cur + ' ' + w : w; }
+    if (cur) ls.push(cur);
+    if (ls.length <= 3 || ancho > 40) return ls.join('\n');
+  }
 }
 
 /* ---------------- la planilla ---------------- */
