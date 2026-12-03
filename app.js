@@ -493,6 +493,25 @@ $('#pDel').onclick = async () => {
 };
 $('#selProy').onchange = e => { DB.actual = e.target.value; save(); limpiar(false); };
 $('#pImp').onclick = () => $('#pImpF').click();
+// bloques del DXF que la app no conoce: el usuario dice una vez qué señal es cada uno y queda recordado
+function preguntarBloques(p, lista) {
+  let d = $('#dBloq');
+  if (!d) { d = document.createElement('dialog'); d.id = 'dBloq'; document.body.appendChild(d); }
+  const ops = catalogoLista().map(s => `<option value="${esc(s.cod)}">${esc(s.cod)} · ${esc(s.nom)}</option>`).join('');
+  d.innerHTML = `<div class="mh"><h3>Bloques sin reconocer</h3></div><div class="mb"><div class="hint" style="margin-bottom:10px">Decime qué señal es cada uno. La app lo recuerda para los próximos proyectos que importes.</div>
+    ${lista.map(([k, n], i) => `<label class="l">${esc(k)} <small>(${n})</small></label><select data-b="${i}"><option value="">— dejar como está —</option><option value="-">No es una señal (no va en la planilla)</option>${ops}</select>`).join('')}
+    <button class="big" id="bloqOk" style="margin-top:14px">Listo</button></div>`;
+  d.showModal();
+  $('#bloqOk').onclick = () => {
+    const mp = DB.mapeoBloques || (DB.mapeoBloques = {});
+    d.querySelectorAll('[data-b]').forEach(sel => {
+      const v = sel.value, k = lista[+sel.dataset.b][0]; if (!v) return;
+      mp[k] = v;
+      if (v === '-') p.items = p.items.filter(i => i._bloque !== k); else p.items.forEach(i => { if (i._bloque === k) { i.cod = v; delete i._bloque; } });
+    });
+    save(); renderTabla(); d.close(); toast('Listo: quedó recordado para los próximos');
+  };
+}
 // proyecto hecho en AutoCAD: la planilla del espacio modelo pasa a la app, editable (importar.js)
 async function importarDXF(f) {
   if (!window.IMPORTAR_DXF) { toast('Falta el importador: abrí la app una vez con internet'); return; }
@@ -503,7 +522,7 @@ async function importarDXF(f) {
     const buf = await f.arrayBuffer(), cab = new TextDecoder('latin1').decode(buf.slice(0, 4000));
     const ver = (/\$ACADVER\s*\r?\n\s*1\s*\r?\n\s*AC(\d+)/.exec(cab) || [])[1] || '1032';
     const txt = new TextDecoder(+ver >= 1021 ? 'utf-8' : 'windows-1252').decode(buf);   // desde AutoCAD 2007 el DXF va en UTF-8
-    r = window.IMPORTAR_DXF.leer(txt, f.name);
+    r = window.IMPORTAR_DXF.leer(txt, f.name, DB.mapeoBloques || {});
   } catch (err) { console.error(err); toast('No pude leer ese DXF: ' + (err.message || err)); return; }
   if (!r.items.length) { toast('No encontré señales en la planilla de ese DXF'); return; }
   const n = leerNombre(f.name.replace(/_/g, ' ')), p = nuevoProyecto();
@@ -515,7 +534,7 @@ async function importarDXF(f) {
   const nSen = r.items.filter(i => i.cod !== 'PK').length, nPk = r.items.length - nSen;
   const raras = r.desconocidas.map(([k, c]) => `${k} (${c})`).join(', ');
   toast(`Proyecto importado: ${nSen} señales, ${nPk} PK` + (p.laminas.length ? ` y ${p.laminas.length} lámina${p.laminas.length > 1 ? 's' : ''} en planta` : '') + (raras ? ' · revisá: ' + raras : ''));
-  if (raras) setTimeout(() => alert('Estos bloques del DXF no los reconocí y quedaron con su nombre (podés cambiarlos por la señal que corresponde):\n\n' + raras), 400);
+  if (r.desconocidas.length) setTimeout(() => preguntarBloques(p, r.desconocidas), 400);
 }
 $('#pImpF').onchange = async e => {
   const f = e.target.files[0]; if (!f) return;

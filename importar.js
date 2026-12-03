@@ -250,10 +250,14 @@ function senalDe(D, e) {
     return de('INF', {lay: {dis: disInf(col, '1.80 x 0.90', lin)}, med: '1.80 x 0.90', est: retirar, _inf: true, _lin: {col, lin}});
   }
   if (/^RUTA$/.test(efU)) return null;   // el rutero va dentro de la informativa de al lado
+  // bloques propios de cada proyectista: lo que el usuario ya dijo que son (se recuerda entre importaciones)
+  const clave = ef + (st ? ' · ' + st.nom : ''), mp = MAPEO[clave] || MAPEO[ef];
+  if (mp === '-') return null;
+  if (mp) return de(mp, {est: retirar});
   const cod = elegir(ESTADOS[estado]) || BLOQUES[efU];
   if (cod && SERVICIOS[cod]) return {...servicio(cod), est: retirar, ley: /TECHO/.test(estado) ? 'TECHO' : ''};   // parada de techo: chapa 0.50 x 0.30 en la garita
   if (cod) return de(cod, {est: retirar});
-  return de(ef, {desconocida: ef + (st ? ' · ' + st.nom : '')});
+  return de(ef, {desconocida: clave});
 }
 // confirmación de destinos (verde 2.40 x 1.20), como la del catálogo: flecha y rutero a la izquierda
 // separados por una raya, y un renglón por destino con su distancia; una sola raya horizontal separa el primer destino del resto
@@ -271,7 +275,7 @@ function confirmacion(filas, ruta) {
   });
   return {fondo: {color: 'verde', forma: 'rect', w, h}, el};
 }
-let RUTA_PROY = '';
+let RUTA_PROY = '', MAPEO = {};
 // señales de servicios: el diseño del catálogo de informativas que pasó el usuario (inf.js)
 const SERVICIOS = {'I-24': 'Ejemplo 23', 'I-14': 'Ejemplo 30'};
 function servicio(cod) {
@@ -292,9 +296,11 @@ function partir(t) {
 }
 
 /* ---------------- la planilla ---------------- */
-const KM = /^\s*(\d{1,3})\s*[.,+]\s*(\d{1,4})\s*$/, PK = /^\s*PK\s*(\d{1,3})\s*$/i;
+// progresivas como las escribe cada uno: 131.084 · 131,084 · 131+084 · 131k084 · Km 131.084 · 131.084 km; PK: PK 132 · P.K. 132
+const KM = /^\s*(?:km\.?\s*)?(\d{1,3})\s*[.,+kK]\s*(\d{1,4})\s*(?:km)?\s*$/i, PK = /^\s*P\.?\s*K\.?\s*(\d{1,3})\s*$/i;
 const COLS = [0, 24, 41.5, 87.5, 133.5, 151, 190];   // como la planilla DNV (mm)
-function leer(txt, nombreArchivo) {
+function leer(txt, nombreArchivo, mapeo) {
+  MAPEO = mapeo || {};
   RUTA_PROY = (/^\s*(\d{1,3})\s*[-_ ]/.exec(nombreArchivo || '') || [])[1] || '';
   const D = leerDXF(txt);
   const ents = D.ents;
@@ -302,24 +308,38 @@ function leer(txt, nombreArchivo) {
   const textos = ents.filter(e => e.tipo === 'TEXT' || e.tipo === 'MTEXT').map(e => ({e, t: textoDe(e), x: num(e, 10), y: num(e, 20), h: num(e, 40, 2.5)}));
   const kms = textos.filter(o => KM.test(o.t) || PK.test(o.t));
   if (kms.length < 2) throw new Error('No encontré la columna de progresivas (Km) en el espacio modelo');
-  // columna de Km: la x con más progresivas
+  // cada columna de progresivas es una planilla (hay quien dibuja todas las hojas una debajo de la otra y quien las pone lado a lado)
   const porX = new Map(); kms.forEach(o => { const k = Math.round(o.x / 3); porX.set(k, (porX.get(k) || 0) + 1); });
-  const kx = [...porX.entries()].sort((a, b) => b[1] - a[1])[0][0];
-  const fil = kms.filter(o => Math.abs(Math.round(o.x / 3) - kx) <= 1).sort((a, b) => b.y - a.y);
-  // escala y borde izquierdo: con las líneas verticales de la grilla si están, si no con la posición típica del texto
-  const xKm = Math.min(...fil.map(o => o.x));
+  const colsKm = [...porX.entries()].sort((a, b) => b[1] - a[1]).map(([k]) => k), usadas = new Set();
   const verticales = ents.filter(e => e.tipo === 'LINE' && Math.abs(num(e, 10) - num(e, 11)) < 0.5 && Math.abs(num(e, 20) - num(e, 21)) > 30).map(e => num(e, 10));
-  let x0 = xKm - 5.6, s = 1, mejor = 0;
-  for (const vx of verticales) for (const sc of [1, 0.001, 1000, 0.1, 10]) {
-    const c0 = vx - COLS[1] * sc; if (c0 > xKm || c0 < xKm - 20 * sc) continue;
-    const ok = COLS.slice(1, 6).filter(o => verticales.some(v => Math.abs(v - (c0 + o * sc)) < 1.5 * sc)).length;
-    if (ok > mejor) { mejor = ok; x0 = c0; s = sc; }
+  const tablas = [];
+  for (const kx of colsKm) {
+    if (usadas.has(kx)) continue;
+    const fil = kms.filter(o => Math.abs(Math.round(o.x / 3) - kx) <= 1 && !o.tabla).sort((a, b) => b.y - a.y);
+    [kx - 1, kx, kx + 1].forEach(k => usadas.add(k));
+    if (fil.length < (tablas.length ? 5 : 2)) continue;   // otra planilla: al menos 5 progresivas alineadas
+    // escala y borde izquierdo: con las líneas verticales de la grilla si están, si no con la posición típica del texto
+    const xKm = Math.min(...fil.map(o => o.x));
+    let x0 = xKm - 5.6, s = 1, mejor = 0;
+    for (const vx of verticales) for (const sc of [1, 0.001, 1000, 0.1, 10]) {
+      const c0 = vx - COLS[1] * sc; if (c0 > xKm || c0 < xKm - 20 * sc) continue;
+      const ok = COLS.slice(1, 6).filter(o => verticales.some(v => Math.abs(v - (c0 + o * sc)) < 1.5 * sc)).length;
+      if (ok > mejor) { mejor = ok; x0 = c0; s = sc; }
+    }
+    if (tablas.length && mejor < 3) continue;   // otra planilla solo si tiene su grilla (si no, son progresivas escritas en una lámina)
+    const dif = fil.slice(1).map((o, i) => fil[i].y - o.y).filter(d => d > 3 * s).sort((a, b) => a - b);
+    const rowH = dif.length ? Math.min(dif[Math.floor(dif.length / 2)], 30 * s) : 16.5 * s;
+    fil.forEach(o => { o.tabla = true; });
+    tablas.push({x0, s, rowH, filas: fil.map(o => ({y: o.y, km: o.t.trim(), it: []}))});
   }
-  const dif = fil.slice(1).map((o, i) => fil[i].y - o.y).filter(d => d > 3 * s).sort((a, b) => a - b);
-  const rowH = dif.length ? dif[Math.floor(dif.length / 2)] : 16.5 * s;
-  const filas = fil.map(o => ({y: o.y, km: o.t.trim(), it: []}));
-  const filaDe = y => { let b = null; for (const f of filas) if (Math.abs(f.y - y) < rowH / 2 && (!b || Math.abs(f.y - y) < Math.abs(b.y - y))) b = f; return b; };
-  const colDe = x => { const r = (x - x0) / s; for (let i = 0; i < 6; i++) if (r >= COLS[i] && r < COLS[i + 1]) return i; return -1; };
+  if (!tablas.length) throw new Error('No encontré la columna de progresivas (Km) en el espacio modelo');
+  const T0 = tablas[0], x0 = T0.x0, s = T0.s, rowH = T0.rowH;
+  const filas = tablas.flatMap(t => t.filas).sort((a, b) => b.y - a.y);
+  // fila y columna de un punto: la planilla que lo contiene a lo ancho y la fila más cercana a lo alto
+  let ultimaT = T0;
+  const tablaDe = x => tablas.find(t => x >= t.x0 - 5 * t.s && x <= t.x0 + 195 * t.s);
+  const filaDe = (y, x) => { const t = x == null ? ultimaT : tablaDe(x); if (!t) return null; ultimaT = t; let b = null; for (const f of t.filas) if (Math.abs(f.y - y) < t.rowH / 2 && (!b || Math.abs(f.y - y) < Math.abs(b.y - y))) b = f; return b; };
+  const colDe = x => { const t = tablaDe(x); if (!t) return -1; ultimaT = t; const r = (x - t.x0) / t.s; for (let i = 0; i < 6; i++) if (r >= COLS[i] && r < COLS[i + 1]) return i; return -1; };
   const LADO = {1: 'LI', 2: 'I', 3: 'D', 4: 'LD'};
   const desconocidas = new Map();
   // señales (bloques)
@@ -327,7 +347,7 @@ function leer(txt, nombreArchivo) {
     if (e.tipo !== 'INSERT') continue;
     const c = cajaEnt(D, e); if (!c) continue;
     if (c[3] - c[1] > rowH * 2.5 || c[2] - c[0] > 120 * s) continue;   // la grilla u otros dibujos grandes
-    const cx = (c[0] + c[2]) / 2, cy = (c[1] + c[3]) / 2, col = colDe(cx), f = filaDe(cy);
+    const cx = (c[0] + c[2]) / 2, cy = (c[1] + c[3]) / 2, col = colDe(cx), f = filaDe(cy, cx);
     if (!f || col < 1 || col > 4) {
       // letra (bloque ETIQUETAS) en la planilla
       const n = val(e, 2, ''), ef = nombreEf(D, n);
@@ -343,7 +363,7 @@ function leer(txt, nombreArchivo) {
   // informativas dibujadas con rellenos (sin bloque): rectángulo de color con textos encima
   const rellenos = ents.filter(e => e.tipo === 'HATCH').map(e => ({e, c: cajaEnt(D, e), col: colorDe(e)})).filter(o => o.c && o.col);
   for (const r of rellenos) {
-    const cx = (r.c[0] + r.c[2]) / 2, cy = (r.c[1] + r.c[3]) / 2, col = colDe(cx), f = filaDe(cy);
+    const cx = (r.c[0] + r.c[2]) / 2, cy = (r.c[1] + r.c[3]) / 2, col = colDe(cx), f = filaDe(cy, cx);
     if (!f || col < 1 || col > 4) continue;
     if (f.it.some(i => i.caja && cx > i.caja[0] && cx < i.caja[2] && cy > i.caja[1] && cy < i.caja[3])) continue;   // es parte de una señal
     const dentro = textos.filter(t => t.x >= r.c[0] - 1 && t.x <= r.c[2] + 1 && t.y >= r.c[1] - 1 && t.y <= r.c[3] + 1 && !KM.test(t.t));
@@ -362,7 +382,7 @@ function leer(txt, nombreArchivo) {
   // textos de la fila: OBS. (medidas y observaciones), letras sueltas y leyendas junto a las señales
   for (const t of textos) {
     if (t.usado || KM.test(t.t) || PK.test(t.t)) continue;
-    const col = colDe(t.x + 0.5), f = filaDe(t.y - (t.e.tipo === 'MTEXT' ? 0 : 0)); if (!f || col < 1) continue;
+    const col = colDe(t.x + 0.5), f = filaDe(t.y, t.x + 0.5); if (!f || col < 1) continue;
     if (col === 5) { const md = medNorm(t.t); if (md) (f.meds || (f.meds = [])).push(md); else (f.obs || (f.obs = [])).push(t.t.replace(/\n/g, ' ')); continue; }
     if (/^(N|T|R|P|CH|M|M1|I|E)$/.test(t.t.trim())) { f.letras = (f.letras || []).concat({x: t.x, l: t.t.trim()}); continue; }
     // leyenda dentro de la columna: va a la señal más cercana de esa columna
@@ -391,7 +411,7 @@ function leer(txt, nombreArchivo) {
         if (sn._rel) { const H = sn.lay.dis.fondo.h; sn.lay.dis.el.unshift(...sn._rel.map(x => ({t: 'txt', txt: x.txt, x: 0, y: +(x.fy * H).toFixed(3), h: +Math.max(0.05, x.fh * H * 0.85).toFixed(3)}))); }
       }
       const letra = (f.letras || []).sort((a, b) => Math.abs(a.x - sn.cx) - Math.abs(b.x - sn.cx))[0];
-      items.push({id: 'i' + t0.toString(36) + (ord++), t: t0 + ord, prog, lado: sn.lado, cod: sn.cod, val: sn.val || '', pic: sn.pic || null, ley: sn.ley || '', est: sn.est || (letra ? letra.l : ''),
+      items.push({id: 'i' + t0.toString(36) + (ord++), t: t0 + ord, _bloque: sn.desconocida || undefined, prog, lado: sn.lado, cod: sn.cod, val: sn.val || '', pic: sn.pic || null, ley: sn.ley || '', est: sn.est || (letra ? letra.l : ''),
         med, obs: k === 0 ? obs : '', fotos: [], rot: 0, esp: false, kmAuto: false, lay: sn.lay});
     });
     if (!f.it.length && obs) items.push({id: 'i' + t0.toString(36) + (ord++), t: t0 + ord, prog, lado: 'D', cod: 'E-DE', val: '', ley: '', est: '', med: '', obs, fotos: [], _soloObs: true});
