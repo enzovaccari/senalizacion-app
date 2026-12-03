@@ -139,7 +139,7 @@ function lista() {
     D = document.createElement('dialog'); D.id = 'dLams';
     D.innerHTML = `<div class="mh"><h3>Láminas en planta</h3><button class="ghost" data-close>Cerrar</button></div><div class="mb">
       <div class="hint" style="margin-bottom:10px">Escuelas, puentes, carriles adicionales, notas, empalmes… Cada lámina va intercalada en la planilla en su Km.</div>
-      <div class="row" style="flex-wrap:wrap;gap:8px;margin-bottom:12px"><button class="ghost" id="lNueva">+ Lámina en blanco</button><button class="ghost" id="lPlant">+ Desde una plantilla</button></div>
+      <div class="row" style="flex-wrap:wrap;gap:8px;margin-bottom:12px"><button class="ghost" id="lNueva">+ Lámina en blanco</button><button class="ghost" id="lPlant">+ Desde una plantilla</button><button class="ghost" id="lImp">⬆ Plantillas desde un DXF</button><input type="file" id="lImpF" accept=".dxf,*/*" hidden></div>
       <div id="lLista" class="lgrid"></div><div id="lPlants" style="display:none"><h4 style="margin:14px 0 6px">Elegí una plantilla</h4><div class="lgrid" id="lPlantG"></div></div></div>`;
     document.body.appendChild(D);
     const st = document.createElement('style');
@@ -153,6 +153,20 @@ function lista() {
     document.head.appendChild(st);
     D.querySelector('[data-close]').onclick = () => D.close();
     $('#lNueva').onclick = () => { const l = nueva({nombre: 'Lámina en planta', el: []}); editar(l); };
+    // un DXF con láminas tipo dibujadas (cada una en su marco de 190 x 250): quedan como plantillas
+    $('#lImp').onclick = () => $('#lImpF').click();
+    $('#lImpF').onchange = async ev => {
+      const f = ev.target.files[0]; ev.target.value = ''; if (!f) return;
+      A().toast('Leyendo el DXF…'); await new Promise(r => setTimeout(r, 50));
+      try {
+        const buf = await f.arrayBuffer(), cab = new TextDecoder('latin1').decode(buf.slice(0, 4000)), ver = (/\$ACADVER\s*\r?\n\s*1\s*\r?\n\s*AC(\d+)/.exec(cab) || [])[1] || '1032';
+        const ls = window.IMPORTAR_DXF.leerLaminas(new TextDecoder(+ver >= 1021 ? 'utf-8' : 'windows-1252').decode(buf));
+        if (!ls.length) { A().toast('No encontré láminas en ese DXF'); return; }
+        const DB = window.__app.DB; (DB.lamPlant || (DB.lamPlant = [])).push(...ls); window.__app.save();
+        A().toast(`${ls.length} plantilla${ls.length > 1 ? 's' : ''} agregada${ls.length > 1 ? 's' : ''}: ${ls.map(l => l.nombre).join(', ')}`);
+        $('#lPlants').style.display = ''; dibPlantillas();
+      } catch (err) { console.error(err); A().toast('No pude leer ese DXF'); }
+    };
     $('#lPlant').onclick = () => { const v = $('#lPlants'); v.style.display = v.style.display === 'none' ? '' : 'none'; dibPlantillas(); };
   }
   dibLista(); D.showModal();

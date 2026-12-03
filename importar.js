@@ -97,7 +97,7 @@ function leerDXF(txt) {
 }
 
 /* ---------------- geometría ---------------- */
-const plano = s => String(s || '').replace(/\\P/g, '\n').replace(/\\[ACcFfHhQTWp][^;\\]*;/g, '').replace(/\\[LlOoKk]/g, '').replace(/[{}]/g, '').replace(/\^I/g, ' ').replace(/%%[cC]/g, 'Ø').replace(/%%[dD]/g, '°').replace(/\\~/g, ' ').replace(/[ \t]+/g, ' ').trim();
+const plano = s => String(s || '').replace(/\\P/g, '\n').replace(/\\[ACcFfHhQTWp][^;\\]*;/g, '').replace(/\\[LlOoKk]/g, '').replace(/[{}]/g, '').replace(/\^I/g, ' ').replace(/\^J/g, '\n').replace(/%%[cC]/g, 'Ø').replace(/%%[dD]/g, '°').replace(/\\~/g, ' ').replace(/[ \t]+/g, ' ').trim();
 const textoDe = e => plano(e.tipo === 'MTEXT' ? todos(e, 3).join('') + (val(e, 1) || '') : val(e, 1));
 const invisible = e => num(e, 60) === 1;
 // atributo: de una línea (código 1) o de varias (MTEXT incrustado después del código 101)
@@ -144,6 +144,7 @@ function cajaBloque(D, name, prof = 0, cache = D._cajas || (D._cajas = new Map()
   const c = cajaPts(ps); cache.set(name, c); return c;
 }
 function cajaEnt(D, e) {
+  if (e.tipo === 'DIMENSION') { const b = D.blocks.get(val(e, 2)); return b ? cajaBloque(D, b.name) : null; }
   if (e.tipo === 'INSERT') { const b = D.blocks.get(val(e, 2)); if (!b) return null; const f = tfIns(e, {bx: 0, by: 0}); return cajaPts(esquinas(cajaBloque(D, b.name)).map(f)); }
   return cajaPts(puntos(e));
 }
@@ -220,6 +221,7 @@ function senalDe(D, e) {
   const de = (cod, extra = {}) => ({cod, ...extra});
   const elegir = v => Array.isArray(v) ? v[esp ? 1 : 0] : v;
   const estado = st ? SIN(st.nom) : '';
+  if (/CIRCULE POR CAR+IL DERECHO/.test(efU)) return de('R-00', {pic: 'R-X1', val: 'VEHÍCULOS LENTOS\nCIRCULE POR\nCARRIL DERECHO', med: '2.40 x 1.20', est: /RETIRAR/.test(efU) ? 'R' : ''});
   // velocidad
   let m = /VEL(?:OCIDAD)?\.? ?(?:MAX|CONTROLADA)?\.? ?(\d+)/.exec(estado);
   if (m) return de('R-19', {val: m[1], ley: /CONTROLADA/.test(estado) ? 'Velocidad controlada' : ''});
@@ -520,14 +522,14 @@ function vectores(D, ents, M, padre, out, prof = 0) {
 }
 const POSTES = /SE[ÑN]AL 1 Y 2 POSTES/i;
 // grupos de dibujos al costado de la planilla -> láminas en planta, cada una en su lugar de la planilla
-function laminas(D, ents, x0, s, filas, rowH) {
+function laminas(D, ents, x0, s, filas, rowH, sinPlanilla = false) {
   const fuera = [];
   for (const e of ents) {
     if (e.tipo === 'VIEWPORT') continue;
     const c = cajaEnt(D, e); if (!c) continue;
     const cx = (c[0] + c[2]) / 2; if (c[2] - c[0] > 600 * s || c[3] - c[1] > 600 * s) continue;
-    if (cx > x0 - 5 * s && cx < x0 + 200 * s) continue;   // la planilla
-    if (Math.abs(cx - (x0 + 95 * s)) > 600 * s) continue;  // lejos: otra cosa
+    if (!sinPlanilla && cx > x0 - 5 * s && cx < x0 + 200 * s) continue;   // la planilla
+    if (!sinPlanilla && Math.abs(cx - (x0 + 95 * s)) > 600 * s) continue;  // lejos: otra cosa
     fuera.push({e, c});
   }
   // agrupar por cercanía
@@ -540,10 +542,13 @@ function laminas(D, ents, x0, s, filas, rowH) {
   const out = [];
   for (const gr of grupos.values()) {
     if (gr.length < 12) continue;
-    const C = cajaPts(gr.flatMap(o => esquinas(o.c))); const bw = C[2] - C[0], bh = C[3] - C[1];
+    // marco de la lámina (rectángulo de 190 x ~250, el área de dibujo de la hoja): manda la ubicación y no se dibuja
+    const marco = gr.find(o => (o.e.tipo === 'LWPOLYLINE' || o.e.tipo === 'POLYLINE') && Math.abs((o.c[2] - o.c[0]) / s - 190) < 4 && Math.abs((o.c[3] - o.c[1]) / s - 248) < 10);
+    if (marco) gr.splice(gr.indexOf(marco), 1);
+    const C = marco ? marco.c : cajaPts(gr.flatMap(o => esquinas(o.c))); const bw = C[2] - C[0], bh = C[3] - C[1];
     if (bw < 40 * s || bh < 60 * s) continue;
     // de modelo a la hoja (mm): entra en el área de dibujo (190 x 244), centrado
-    const k = Math.min(1 / s, 188 / bw, 242 / bh), ox = 10 + (190 - bw * k) / 2, oy = 10 + (244 - bh * k) / 2;
+    const k = Math.min(1 / s, (marco ? 190 : 188) / bw, (marco ? 244 : 242) / bh), ox = 10 + (190 - bw * k) / 2, oy = 10 + (244 - bh * k) / 2;
     const Mp = [k, 0, 0, -k, ox - C[0] * k, oy + C[3] * k];
     const el = [];
     for (const {e, c} of gr) {
@@ -570,12 +575,17 @@ function laminas(D, ents, x0, s, filas, rowH) {
     const kms = gr.filter(o => o.e.tipo === 'MTEXT' || o.e.tipo === 'TEXT').map(o => /(\d{1,3})[.,](\d{3})/.exec(textoDe(o.e))).filter(Boolean).map(m => +m[1] * 1000 + +m[2]);
     const t = gr.map(o => o.e.tipo === 'MTEXT' || o.e.tipo === 'TEXT' ? textoDe(o.e) : '').join(' ');
     const cods = el.filter(x => x.t === 'sen').map(x => x.cod + ' ' + (x.val || ''));
-    const nom = /escuela/i.test(t) || cods.some(c => /^(E-DE|P-32)/.test(c)) ? 'Escuela' : /puente|A°|arroyo/i.test(t) || cods.some(c => /^P-22|PUENTE/.test(c)) ? 'Puente angosto' : 'Lámina en planta';
+    const nom = cods.some(c => /CARRIL ADICIONAL/.test(c)) ? 'Carril adicional (tercer carril)' : /escuela/i.test(t) || cods.some(c => /^(E-DE|P-32)/.test(c)) ? 'Escuela' : /puente|A°|arroyo/i.test(t) || cods.some(c => /^P-22|PUENTE/.test(c)) ? 'Puente angosto' : 'Lámina en planta';
     out.push({nombre: nom, km: kms.length ? Math.min(...kms) : null, tras: prev ? prev.km : null, el, _y: C[3]});
   }
   return out.sort((a, b) => b._y - a._y).map(({_y, ...l}) => l);
 }
 const sen0 = cod => !window.APP || !window.APP.sen || window.APP.sen(cod).g !== 'X';
 
-window.IMPORTAR_DXF = {leer, leerDXF, _int: {estadoVis, nombreEf, espejada, cajaEnt, senalDe, puntos, cajaBloque}};
+// solo láminas (un DXF con láminas tipo dibujadas, sin planilla): cada una con su marco
+function leerLaminas(txt) {
+  const D = leerDXF(txt);
+  return laminas(D, D.ents, 0, 1, [], 17, true).map(l => ({nombre: l.nombre, el: l.el}));
+}
+window.IMPORTAR_DXF = {leerLaminas, leer, leerDXF, _int: {estadoVis, nombreEf, espejada, cajaEnt, senalDe, puntos, cajaBloque}};
 })();
