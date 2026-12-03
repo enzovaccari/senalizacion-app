@@ -198,9 +198,11 @@ const MEDIDA = /^\s*(\d+[.,]\d+)\s*[xX×]\s*(\d+[.,]\d+)\s*$/;
 const medNorm = t => { const m = MEDIDA.exec(t); return m ? `${(+m[1].replace(',', '.')).toFixed(2)} x ${(+m[2].replace(',', '.')).toFixed(2)}` : ''; };
 
 // diseño de informativa (editor de la app) a partir de textos: color, medida y renglones
-function disInf(color, med, lineas, extra = []) {
+function disInf(color, med, lineas, extra = [], max = 0.2) {
   const m = MEDIDA.exec(med || ''), w = m ? +m[1].replace(',', '.') : 1.8, h = m ? +m[2].replace(',', '.') : 0.9;
-  const ls = lineas.filter(Boolean), n = Math.max(1, ls.length), alto = Math.min(0.125, h * 0.7 / (n * 1.6));   // letra de 12,5 cm como máximo
+  // cuanto menos texto, más grande la letra: lo que entra a lo alto y a lo ancho, hasta 20 cm (40 cm en pescantes)
+  const ls = lineas.filter(Boolean), n = Math.max(1, ls.length), largo = Math.max(1, ...ls.map(l => l.length));
+  const alto = Math.min(max, h * 0.72 / (n * 1.6), w * 0.86 / (largo * 0.8));
   const el = ls.map((t, i) => ({t: 'txt', txt: t, x: 0, y: +((i - (n - 1) / 2) * alto * 1.7).toFixed(3), h: +alto.toFixed(3)}));
   return {fondo: {color, forma: 'rect', w, h}, el: [...el, ...extra]};
 }
@@ -237,7 +239,8 @@ function senalDe(D, e) {
   }
   if (/CENTRO POBLADO|INFORMATIVA - LIBRE|TEXTO LIBRE/.test(efU) || /TEXTO LIBRE/.test(estado)) {
     const ls = tx.map(t => t.txt).filter(t => !/^texto l[ií]nea/i.test(t));
-    return de('INF', {lay: {dis: disInf(/LIBRE/.test(efU + estado) ? 'verde' : 'azul', '1.80 x 0.90', ls.join('\n').split('\n'))}, med: '1.80 x 0.90', est: retirar, _inf: true});
+    const col = /LIBRE/.test(efU + estado) ? 'verde' : 'azul', lin = ls.join('\n').split('\n');
+    return de('INF', {lay: {dis: disInf(col, '1.80 x 0.90', lin)}, med: '1.80 x 0.90', est: retirar, _inf: true, _lin: {col, lin}});
   }
   if (/^RUTA$/.test(efU)) return null;   // el rutero va dentro de la informativa de al lado
   const cod = elegir(ESTADOS[estado]) || BLOQUES[efU];
@@ -375,6 +378,8 @@ function leer(txt, nombreArchivo) {
       if (sn.cod === 'INF' && sn.lay && sn.lay.dis) {
         const mm = MEDIDA.exec(med); if (mm) { sn.lay.dis.fondo.w = +mm[1].replace(',', '.'); sn.lay.dis.fondo.h = +mm[2].replace(',', '.'); }
         else if (sn._wh) { const [w, h] = sn._wh, k2 = w / h; sn.lay.dis.fondo.h = +(sn.lay.dis.fondo.w / k2).toFixed(2); }
+        // informativa de bloque: la letra según cuánto texto tiene y dónde va (pescante: hasta 40 cm)
+        if (sn._lin) { const pes = /pescante/i.test(obs), f0 = sn.lay.dis.fondo, otros = sn.lay.dis.el.slice(sn._lin.lin.filter(Boolean).length); sn.lay.dis = disInf(sn._lin.col, `${f0.w} x ${f0.h}`, sn._lin.lin, otros, pes ? 0.4 : 0.2); }
         // textos con su altura y lugar reales, en metros de la señal
         if (sn._rel) { const H = sn.lay.dis.fondo.h; sn.lay.dis.el.unshift(...sn._rel.map(x => ({t: 'txt', txt: x.txt, x: 0, y: +(x.fy * H).toFixed(3), h: +Math.max(0.05, x.fh * H * 0.85).toFixed(3)}))); }
       }
