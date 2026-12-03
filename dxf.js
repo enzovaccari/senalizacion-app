@@ -206,6 +206,7 @@ window.exportarDXF = async function (geo = null) {
     const rb = cajaRotulo(p, lam++);
     rb.lines.forEach(l => L(...l, 'ROTULO'));
     rb.txt.forEach(t => TX(t.x, t.y, t.s, t.txt, t.al, 'ROTULO', t.color ? 5 : undefined));
+    if (window.ESCUDO) { const k = rb.escudo.h; ent('INSERT', 'ROTULO', [['2', 'ESCUDO_MTOP'], ['10', OX + rb.escudo.x], ['20', Y(rb.escudo.y)], ['30', 0], ['41', k], ['42', k], ['43', k]]); }
   });
 
   // bloques: un bloque por código de señal, dibujado completo y con colores
@@ -247,6 +248,12 @@ window.exportarDXF = async function (geo = null) {
       if (q.fill) triangular(q.pts).forEach(t => solid(t, aci(q.fill)));
       if (q.stroke) pline(q.pts, aci(q.stroke), q.w || 0, true);
     }
+    b('0', 'ENDBLK', '8', '0');
+  }
+  // escudo del rótulo: un bloque de 1 de alto, con rellenos azul y amarillo
+  if (window.ESCUDO) {
+    b('0', 'BLOCK', '8', '0', '2', 'ESCUDO_MTOP', '70', 0, '10', 0, '20', 0, '30', 0, '3', 'ESCUDO_MTOP');
+    for (const c of window.ESCUDO.capas) triangularAnillos(c.rings).forEach(t => solid(t, aci(c.color)));
     b('0', 'ENDBLK', '8', '0');
   }
   const layers = [['0', 7], ['MARCO', 8], ['GRILLA', 7], ['TEXTO', 7], ['KM', 7], ['LETRAS', 1], ['VALOR', 7], ['OBS', 7], ['SENALES', 7], ['ROTULO', 7], ['INF_FONDO', 7], ['INF_ELEMENTOS', 7], ['INF_TEXTO', 7], ['ETIQUETAS', 7], ['UBICACION', 1], ['RUTA_OSM', 8]];

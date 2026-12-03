@@ -502,6 +502,15 @@ $('#btnExp').onclick = () => $('#dExp').showModal();
 const G = {W: 210, H: 297, x0: 10, x1: 200, top: 10, hHead: 11, hRow: 16.5, rows: 14, cols: [10, 34, 51.5, 97.5, 143.5, 161, 200], tb: 255.5, tbH: 26};
 const HEADS = ['Km', 'lat.', 'Izquierda', 'Derecha', 'lat.', 'OBS.'];
 function paginar(p) { const r = filas(p), pg = []; for (let i = 0; i < Math.max(1, r.length); i += G.rows) pg.push(r.slice(i, i + G.rows)); return pg; }
+// escudo del rótulo (escudo.js, vectorial) dibujado en una imagen para el PDF
+let escudoImg = null;
+function escudoPNG() {
+  if (escudoImg || !window.ESCUDO) return escudoImg;
+  const E = window.ESCUDO, H = 600, cv = document.createElement('canvas'); cv.height = H; cv.width = Math.ceil(E.w * H);
+  const g = cv.getContext('2d');
+  for (const c of E.capas) { g.beginPath(); for (const r of c.rings) r.forEach(([x, y], i) => i ? g.lineTo(x * H, y * H) : g.moveTo(x * H, y * H)); g.fillStyle = c.color; g.fill('evenodd'); }
+  return (escudoImg = cv.toDataURL('image/png'));
+}
 function cajaRotulo(p, lam) {
   const L = G.x0, R = G.x1, T = G.tb, B = G.tb + G.tbH, M = 105, h = G.tbH / 6;
   const lines = [[L, T, R, T], [L, B, R, B], [L, T, L, B], [R, T, R, B], [M, T, M, B]];
@@ -513,10 +522,10 @@ function cajaRotulo(p, lam) {
     t(L + 12, cy(3), 2.2, 'Proyecto'), t(L + 36, cy(3), 2.4, p.proyF || ''), t(L + 76, cy(3), 2.8, p.proy || ''),
     t(L + 12, cy(4), 2.2, 'Supervisión'), t(L + 36, cy(4), 2.4, p.supF || ''), t(L + 76, cy(4), 2.8, p.sup || ''),
     t(L + 12, cy(5), 2.2, 'Ejecución'), t(L + 36, cy(5), 2.4, p.ejeF || ''), t(L + 76, cy(5), 2.8, p.eje || '-'),
-    t((M + R) / 2 + 6, T + h * 1.3, 3.6, 'Ministerio de Transporte y Obras Públicas', 'c', true, '#1a3fd6'), t((M + R) / 2 + 6, T + h * 2.9, 3.6, 'División Seguridad en el Tránsito', 'c', true, '#1a3fd6'),
+    t((M + R) / 2 + 7.5, T + h * 1.3, 3.4, 'Ministerio de Transporte y Obras Públicas', 'c', true, '#1a3fd6'), t((M + R) / 2 + 7.5, T + h * 2.9, 3.4, 'División Seguridad en el Tránsito', 'c', true, '#1a3fd6'),
     t(M + 23, cy(4), 2.2, 'Archivo'), t(M + 58, cy(4), 2.2, 'Lámina'), t(M + 82.5, cy(4), 2.2, 'Lic/OT'),
     t(M + 23, cy(5), 2.8, tit), t(M + 58, cy(5), 2.8, String(lam).padStart(2, '0')), t(M + 82.5, cy(5), 2.8, p.lic || '')];
-  return {lines, txt, fill: [L, T, M - L, h * 2]};
+  return {lines, txt, fill: [L, T, M - L, h * 2], escudo: {x: M + 2.5, y: T + 1.4, h: h * 4 - 2.8}};
 }
 // distribuye señales dentro de una celda; devuelve [{s, it, mir, x, y, sz, cap:{x,y,al}}]
 function layoutCelda(arr, col, y) {
@@ -585,6 +594,7 @@ $('#xPdf').onclick = async () => {
     doc.setFillColor('#dcdcdc'); doc.rect(...rb.fill, 'F');
     rb.lines.forEach(l => doc.line(...l));
     rb.txt.forEach(t => T(t.x, t.y, t.s, t.txt, t.al, t.bold, t.color || '#000'));
+    const esc = escudoPNG(); if (esc) doc.addImage(esc, 'PNG', rb.escudo.x, rb.escudo.y, rb.escudo.h * window.ESCUDO.w, rb.escudo.h, 'escudo', 'FAST');
   });
   if ($('#xFotos').checked) {
     const fs = []; for (const it of [...p.items].sort((a, b) => itemNum(a) - itemNum(b))) for (const id of it.fotos || []) fs.push({it, id});
