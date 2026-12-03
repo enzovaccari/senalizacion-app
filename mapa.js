@@ -5,7 +5,7 @@
 'use strict';
 const $ = s => document.querySelector(s);
 const LEAF = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/';
-let mapa = null, capa = null, ubicar = null;
+let mapa = null, capa = null, ubicar = null, agregar = false;
 function cargarLeaflet() {
   if (window.L) return Promise.resolve();
   return new Promise((ok, mal) => {
@@ -19,7 +19,7 @@ const tieneGps = it => it.lat != null && it.lat !== '' && !isNaN(+it.lat) && it.
 function armar() {
   const d = document.createElement('dialog'); d.id = 'dMapa'; d.className = 'dmapa';
   d.innerHTML = `<div class="mh"><h3 id="mTit">Mapa del proyecto</h3>
-    <button class="ghost" id="mYo">◎ Dónde estoy</button><button class="ghost" id="mAjustar">Ver todas</button><button class="ghost" id="mKm">Ubicar por Km las que faltan</button><button class="ghost" id="mBajar">⬇ Bajar mapa de la zona</button><button class="ghost" data-close>Cerrar</button></div>
+    <button class="ghost" id="mYo">◎ Dónde estoy</button><button class="ghost" id="mAjustar">Ver todas</button><button class="ghost" id="mNueva" aria-pressed="false" style="background:var(--verde2);color:#fff;border-color:var(--verde2)">＋ Agregar señal</button><button class="ghost" id="mNuevaGps">＋ Señal aquí (GPS)</button><button class="ghost" id="mKm">Ubicar por Km las que faltan</button><button class="ghost" id="mBajar">⬇ Bajar mapa de la zona</button><button class="ghost" data-close>Cerrar</button></div>
     <div id="mAviso" class="mAviso" style="display:none"></div><div id="mMapa"></div>`;
   document.body.appendChild(d);
   const st = document.createElement('style');
@@ -33,6 +33,8 @@ function armar() {
   $('#mAjustar').onclick = () => ajustar();
   $('#mBajar').onclick = () => bajarZona();
   $('#mKm').onclick = () => ubicarPorKm();
+  $('#mNueva').onclick = () => { agregar = !agregar; ubicar = null; $('#mNueva').setAttribute('aria-pressed', agregar); $('#mAviso').textContent = 'Tocá el mapa donde va la señal nueva. El Km y el lado se calculan solos.'; $('#mAviso').style.display = agregar ? '' : 'none'; };
+  $('#mNuevaGps').onclick = () => { if (!navigator.geolocation) return; A_.toast('Buscando GPS…'); navigator.geolocation.getCurrentPosition(p => { d.close(); A_.nuevaEn(p.coords.latitude, p.coords.longitude); }, () => A_.toast('No se pudo obtener el GPS'), {enableHighAccuracy: true, timeout: 15000, maximumAge: 0}); };
   return d;
 }
 function ajustar() {
@@ -122,6 +124,7 @@ window.abrirMapa = async A => {
     mapa.setView([-32.8, -56], 7);
     mapa.on('locationerror', () => A.toast('No se pudo obtener tu ubicación'));
     mapa.on('click', ev => {
+      if (agregar) { agregar = false; $('#mNueva').setAttribute('aria-pressed', 'false'); $('#mAviso').style.display = 'none'; $('#dMapa').close(); A_.nuevaEn(ev.latlng.lat, ev.latlng.lng); return; }
       if (!ubicar) return;
       ubicar.lat = +ev.latlng.lat.toFixed(7); ubicar.lon = +ev.latlng.lng.toFixed(7); ubicar.ubic = 'mapa'; A.save();
       const it = ubicar; A.actualizarKm(it).then(t => A.toast(t ? 'Señal ubicada · Km ' + t : 'Señal ubicada: arrastrala para afinar'));
@@ -130,7 +133,7 @@ window.abrirMapa = async A => {
     d.addEventListener('click', ev => { const b = ev.target.closest('[data-ed]'); if (!b) return; const it = A.proy().items.find(i => i.id === b.dataset.ed); if (it) { d.close(); A.cargar(it); } });
   }
   setTimeout(() => mapa.invalidateSize(), 50);
-  ubicar = null; $('#mAviso').style.display = 'none';
+  ubicar = null; agregar = false; $('#mNueva').setAttribute('aria-pressed', 'false'); $('#mAviso').style.display = 'none';
   const ed = A.editando();
   if (ed && !tieneGps(ed)) { ubicar = ed; $('#mAviso').textContent = `Tocá el mapa donde está la señal ${ed.cod} del Km ${ed.prog || 'PK ' + ed.val} para ubicarla.`; $('#mAviso').style.display = ''; }
   dibujar(A);

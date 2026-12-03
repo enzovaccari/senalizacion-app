@@ -25,7 +25,11 @@ function km(eje, la, lo) {
     const [a1, o1, k1] = q[i], [a2, o2, k2] = q[i + 1];
     const x1 = (o1 - lo) * kx, y1 = (a1 - la) * K, x2 = (o2 - lo) * kx, y2 = (a2 - la) * K, dx = x2 - x1, dy = y2 - y1, L = dx * dx + dy * dy || 1e-9;
     const t = Math.max(0, Math.min(1, -(x1 * dx + y1 * dy) / L)), d = Math.hypot(x1 + t * dx, y1 + t * dy);
-    if (!mejor || d < mejor.dist) mejor = {km: k1 + t * (k2 - k1), dist: d};
+    if (!mejor || d < mejor.dist) {
+      // de qué lado del eje está el punto, mirando hacia donde crece la progresiva
+      const s = k2 >= k1 ? 1 : -1, px = -(x1 + t * dx), py = -(y1 + t * dy), cruz = (dx * s) * py - (dy * s) * px;
+      mejor = {km: k1 + t * (k2 - k1), dist: d, lado: d < 2 ? 'A' : cruz < 0 ? (d > 18 ? 'LD' : 'D') : (d > 18 ? 'LI' : 'I')};
+    }
   }
   return mejor;
 }

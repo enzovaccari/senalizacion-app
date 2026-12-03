@@ -194,6 +194,7 @@ $('#btnGuardar').onclick = () => {
   else { it = {id: uid(), t: Date.now(), lat: F.lat, lon: F.lon, ...data}; p.items.push(it); toast(`${F.cod} guardada en ${prog || 'PK ' + data.val}`); if ($('#gpsAuto').checked && !it.lat) pedirGps(it); }
   DB.recientes = [F.cod, ...DB.recientes.filter(c => c !== F.cod)].slice(0, 12);
   save(); renderRecent(); limpiar(true);
+  if (volverAlMapa) { volverAlMapa = false; setTimeout(() => $('#btnMapa').click(), 300); }
 };
 $('#btnCancel').onclick = () => limpiar(true);
 /* ---------- progresiva por GPS (geo.js: ejes de las rutas calibrados con los postes) ---------- */
@@ -663,7 +664,19 @@ $('#xJson').onclick = async () => {
 };
 
 /* ---------- mapa (mapa.js) ---------- */
-$('#btnMapa').onclick = () => window.abrirMapa({proy, sen, svgSen, espejo, picDe, LADOS, rotulo: rotuloMapa, ejeProy, actualizarKm, progNum, renderTabla, save: () => { save(); renderTabla(); }, toast, cargar, editando: () => F.edit ? proy().items.find(i => i.id === F.edit) : null});
+// trabajar sobre el mapa: tocar donde va una señal nueva; el Km y el lado salen del eje de la ruta
+let volverAlMapa = false;
+async function nuevaEn(lat, lon) {
+  limpiar(false); F.lat = +lat.toFixed(7); F.lon = +lon.toFixed(7);
+  $('#gpsTxt').textContent = `Ubicación ${F.lat.toFixed(5)}, ${F.lon.toFixed(5)}`;
+  const r = await kmDe(F.lat, F.lon);
+  if (r) { $('#inProg').value = window.GEO.texto(r.km); F.kmAuto = true; $('#inProg').dispatchEvent(new Event('change')); if (r.lado) { F.lado = r.lado; segSet('#segLado', r.lado); } }
+  else toast(proy().ruta ? 'Fuera de los tramos con postes: escribí el Km' : 'Poné el número de ruta en el proyecto para calcular el Km solo');
+  volverAlMapa = true;
+  $('#btnSel').click();   // elegir la señal
+}
+
+$('#btnMapa').onclick = () => window.abrirMapa({nuevaEn,  proy, sen, svgSen, espejo, picDe, LADOS, rotulo: rotuloMapa, ejeProy, actualizarKm, progNum, renderTabla, save: () => { save(); renderTabla(); }, toast, cargar, editando: () => F.edit ? proy().items.find(i => i.id === F.edit) : null});
 
 /* ---------- arranque ---------- */
 segSet('#segLado', F.lado); renderLetras();
