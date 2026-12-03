@@ -697,7 +697,13 @@ async function icono(it) {
   const b = await new Promise(r => cv.toBlob(r, 'image/png')); return new Uint8Array(await b.arrayBuffer());
 }
 /* ---------- CAD georreferenciado y puntos para Civil 3D ---------- */
-const conGps = p => p.items.filter(i => i.lat != null && i.lat !== '' && !isNaN(+i.lat) && !isNaN(+i.lon));
+// señales del proyecto + las de las láminas en planta que tienen Km (van al mapa y a los exportes georreferenciados)
+function todasSenales(p) {
+  const out = p.items.slice();
+  for (const l of p.laminas || []) l.el.forEach((e, i) => { if (e.t === 'sen' && e.prog) { if (!e.id) e.id = l.id + '_' + i + '_' + Math.random().toString(36).slice(2, 6); e._lam = l.id; if (!e.lado) e.lado = 'D'; out.push(e); } });
+  return out;
+}
+const conGps = p => todasSenales(p).filter(i => i.lat != null && i.lat !== '' && !isNaN(+i.lat) && !isNaN(+i.lon));
 // trazado de la ruta desde OpenStreetMap (necesita internet; si falla, el DXF sale igual sin el trazado)
 async function rutaOSM(p, items) {
   const n = String(p.ruta || '').replace(/\D/g, ''); if (!n) return null;
@@ -730,7 +736,7 @@ $('#xPts').onclick = async () => {
 };
 $('#xKmz').onclick = async () => {
   const p = proy(), xml = v => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const con = p.items.filter(i => i.lat != null && i.lon != null && i.lat !== '' && !isNaN(+i.lat));
+  const con = todasSenales(p).filter(i => i.lat != null && i.lon != null && i.lat !== '' && !isNaN(+i.lat));
   if (!con.length) { toast('Ninguna señal tiene ubicación GPS: activá "GPS al guardar" al cargarlas'); return; }
   toast('Armando el mapa…');
   try { await document.fonts.load('20px DNV'); } catch (e) {}
@@ -756,7 +762,7 @@ ${pks.length ? `<Folder><name>Postes kilométricos (${pks.length})</name>${pks.m
   archivos.unshift(['doc.kml', kml]);
   con.forEach(i => delete i._est);
   await entregar(zip(archivos), nomArch(p, 'kmz'));
-  const sin = p.items.length - con.length; if (sin) setTimeout(() => toast(`${sin} señal(es) sin GPS no van en el mapa`), 1500);
+  const sin = todasSenales(p).length - con.length; if (sin) setTimeout(() => toast(`${sin} señal(es) sin GPS no van en el mapa`), 1500);
 };
 $('#xJson').onclick = async () => {
   const p = proy(), fotos = {};
@@ -800,5 +806,5 @@ function celdaSuelta(it, S) {
   const k = S / Math.max(b.w, b.h), vw = b.w * k, vh = b.h * k, vx = -vw / 2, vy = -vh / 2;
   return {s, it, m, rot, k, cx: vx - b.x0 * k, cy: vy - b.y0 * k, vx, vy, vw, vh, cap: null, pic};
 }
-window.APP = {catalogoLista, leerNombre, nombreDNV, kmDe, proy, paginar, layoutCelda, cajaRotulo, G, HEADS, nomArch, entregar, celdaSuelta, rotuloMapa, sen, LADOS, toast};
+window.APP = {todasSenales, catalogoLista, leerNombre, nombreDNV, kmDe, proy, paginar, layoutCelda, cajaRotulo, G, HEADS, nomArch, entregar, celdaSuelta, rotuloMapa, sen, LADOS, toast};
 }

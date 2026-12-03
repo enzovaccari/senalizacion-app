@@ -168,7 +168,7 @@ window.exportarDXF = async function (geo = null) {
   };
   // ---- CAD georreferenciado: cada señal con GPS en su coordenada UTM (metros), con su rótulo ----
   if (geo) {
-    const S = geo.tam || 5, items = p.items.filter(i => i.lat != null && i.lat !== '' && !isNaN(+i.lat) && !isNaN(+i.lon));
+    const S = geo.tam || 5, items = window.APP.todasSenales(p).filter(i => i.lat != null && i.lat !== '' && !isNaN(+i.lat) && !isNaN(+i.lon));
     if (!items.length) { window.APP.toast && window.APP.toast('Ninguna señal tiene ubicación'); return; }
     let x0 = 1e12, y0 = 1e12, x1 = -1e12, y1 = -1e12;
     items.forEach(it => {

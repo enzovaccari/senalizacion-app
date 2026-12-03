@@ -75,7 +75,7 @@ async function ubicarPorKm() {
   const A = A_, eje = await A.ejeProy();
   if (!eje) { A.toast(A.proy().ruta ? 'Esta ruta todavía no tiene postes calibrados' : 'Poné el número de ruta en el proyecto'); return; }
   let n = 0, no = 0;
-  A.proy().items.filter(i => !tieneGps(i)).forEach(it => {
+  window.APP.todasSenales(A.proy()).filter(i => !tieneGps(i)).forEach(it => {
     const m = it.cod === 'PK' ? +it.val * 1000 : A.progNum(it.prog), q = window.GEO.punto(eje, m, it.cod === 'PK' ? 'A' : it.lado);
     if (q) { it.lat = q.lat; it.lon = q.lon; it.ubic = 'km'; n++; } else no++;
   });
@@ -86,20 +86,21 @@ function dibujar(A) {
   const L = window.L, p = A.proy();
   dibujarEje(A);
   capa.clearLayers();
-  p.items.filter(tieneGps).forEach(it => {
+  const T = window.APP.todasSenales(p);
+  T.filter(tieneGps).forEach(it => {
     const s = A.sen(it.cod), pk = it.cod === 'PK';
     const svg = A.svgSen(s, it.val, 34, A.espejo(false, s, it), A.picDe(it), it.lay, it.rot);
     const aprox = it.ubic === 'km';   // ubicada por su progresiva (aproximada): se ve más clara hasta que la confirmen
     const icon = L.divIcon({className: 'mk' + (aprox ? ' mkAprox' : ''), html: svg + `<b>${aprox ? '≈ ' : ''}${esc(A.rotulo(it))}</b>`, iconSize: [34, 34], iconAnchor: [17, 17]});
     const m = L.marker([+it.lat, +it.lon], {icon, draggable: true, title: `${it.prog || ''} ${it.cod}`}).addTo(capa);
-    const filas = [['Km', it.prog], ['Lado', A.LADOS[it.lado]], ['Señal', it.cod + ' — ' + s.nom], ['Valor', it.cod === 'INF' ? '' : it.val], ['Texto', it.ley], ['Qué hacer', it.est], ['Medidas', it.med], ['Obs.', it.obs]].filter(r => r[1]);
+    const filas = [['Km', it.prog], ['Lámina', it._lam ? ((A.proy().laminas || []).find(l => l.id === it._lam) || {}).nombre : ''], ['Lado', A.LADOS[it.lado]], ['Señal', it.cod + ' — ' + s.nom], ['Valor', it.cod === 'INF' ? '' : it.val], ['Texto', it.ley], ['Qué hacer', it.est], ['Medidas', it.med], ['Obs.', it.obs]].filter(r => r[1]);
     m.bindPopup(() => `<div class="mpop"><table>${filas.map(([a, b]) => `<tr><td><b>${esc(a)}</b></td><td>${esc(b).replace(/\n/g, '<br>')}</td></tr>`).join('')}</table>
       <div class="row"><button data-ed="${esc(it.id)}">Editar</button><a href="https://www.google.com/maps/search/?api=1&query=${(+it.lat).toFixed(6)},${(+it.lon).toFixed(6)}" target="_blank" rel="noopener">Google Maps</a></div>
       <small style="color:#666">Arrastrá la señal para corregir su ubicación.</small></div>`);
     m.on('dragend', async () => { const q = m.getLatLng(); it.lat = +q.lat.toFixed(7); it.lon = +q.lng.toFixed(7); it.ubic = 'mapa'; A.save(); const t = await A.actualizarKm(it); A.toast(t ? 'Ubicación corregida · Km ' + t : 'Ubicación corregida'); dibujar(A); });
   });
-  const sin = p.items.filter(i => !tieneGps(i)).length;
-  $('#mTit').textContent = `Mapa · ${p.items.length - sin} señales ubicadas${sin ? ` · ${sin} sin ubicación` : ''}`;
+  const sin = T.filter(i => !tieneGps(i)).length;
+  $('#mTit').textContent = `Mapa · ${T.length - sin} señales ubicadas${sin ? ` · ${sin} sin ubicación` : ''}`;
 }
 // guarda en la tablet el fondo (satélite y mapa) de una franja alrededor de las señales del proyecto,
 // o de lo que se ve en pantalla si todavía no hay señales ubicadas, para verlo después sin internet
@@ -163,7 +164,7 @@ window.abrirMapa = async A => {
       const it = ubicar; A.actualizarKm(it).then(t => A.toast(t ? 'Señal ubicada · Km ' + t : 'Señal ubicada: arrastrala para afinar'));
       ubicar = null; $('#mAviso').style.display = 'none'; dibujar(A);
     });
-    d.addEventListener('click', ev => { const b = ev.target.closest('[data-ed]'); if (!b) return; const it = A.proy().items.find(i => i.id === b.dataset.ed); if (it) { d.close(); A.cargar(it); } });
+    d.addEventListener('click', ev => { const b = ev.target.closest('[data-ed]'); if (!b) return; const it = A.proy().items.find(i => i.id === b.dataset.ed); if (it) { d.close(); A.cargar(it); return; } const ls = window.APP.todasSenales(A.proy()).find(i => i.id === b.dataset.ed); const l = ls && (A.proy().laminas || []).find(x => x.id === ls._lam); if (l) { d.close(); window.LAM.editar(l); } });
   }
   setTimeout(() => mapa.invalidateSize(), 50);
   ubicar = null; agregar = false; $('#mNueva').setAttribute('aria-pressed', 'false'); $('#mAviso').style.display = 'none';
