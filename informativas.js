@@ -323,23 +323,34 @@ const GR = Math.PI / 180;
 function redondearAng(a) { const s45 = Math.round(a / (45 * GR)) * 45 * GR; if (Math.abs(a - s45) < 12 * GR) return s45; return Math.round(a / (15 * GR)) * 15 * GR; }
 // curva suave entre dos tramos (Bezier cuadrática con el vértice como control)
 function bez(p0, c, p1, n = 8) { const o = []; for (let i = 1; i < n; i++) { const t = i / n, u = 1 - t; o.push([u * u * p0[0] + 2 * u * t * c[0] + t * t * p1[0], u * u * p0[1] + 2 * u * t * c[1] + t * t * p1[1]]); } return o; }
-// rotonda: entra en línea recta hacia el centro, gira por el anillo en sentido antihorario (se circula por la derecha)
-// y sale en línea recta; las entradas y salidas se alinean a ángulos prolijos
+// rotonda (como en el catálogo de pantallas de movimiento): cada movimiento llega derecho hacia la rotonda,
+// se suma al anillo con una curva suave, circula en sentido antihorario (por la derecha) y sale con otra curva suave.
+// Si el movimiento cruza derecho por el medio (rotonda partida), queda una línea recta que atraviesa la rotonda.
 function trazoRotonda(pts, rot, w) {
   const c = [rot.x, rot.y], ang = p => Math.atan2(p[1] - c[1], p[0] - c[0]), dist = p => Math.hypot(p[0] - c[0], p[1] - c[1]);
   const a0 = redondearAng(ang(pts[0])), a1 = redondearAng(ang(pts[pts.length - 1]));
-  const R = rot.r + w * 1.25, f = Math.min(w * 1.6, R * 0.5);           // radio del anillo y del redondeo de las esquinas
-  const r0 = Math.max(dist(pts[0]), R + w * 3), r1 = Math.max(dist(pts[pts.length - 1]), R + w * 4);
-  let giro = ((a0 - a1) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI); if (giro < 5 * GR) giro = 2 * Math.PI;   // misma dirección: vuelta completa (retorno)
+  const R = rot.r + w * 1.1, f = R * 0.85;
+  const r0 = Math.max(dist(pts[0]), R + f + w * 2), r1 = Math.max(dist(pts[pts.length - 1]), R + f + w * 3);
   const P = (a, r) => [c[0] + Math.cos(a) * r, c[1] + Math.sin(a) * r];
+  const opuesto = Math.abs(((a1 - a0) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI) < 20 * GR;
+  if (opuesto && Math.min(...pts.map(dist)) < rot.r * 0.8) { rot.partida = true; return [P(a0, r0), P(a1, r1)].map(([x, y]) => [r3(x), r3(y)]); }
+  let giro = ((a0 - a1) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI); if (giro < 5 * GR) giro = 2 * Math.PI;   // misma rama: vuelta completa (retorno)
+  const da = Math.min(f / R, giro / 2 - 2 * GR), ini = a0 - da, fin = a0 - giro + da, a1r = a0 - giro;
   const o = [P(a0, r0), P(a0, R + f)];
-  const da = f / R, ini = a0 - da, fin = a0 - giro + da;
-  o.push(...bez(P(a0, R + f), P(a0, R), P(ini, R)));
-  const n = Math.max(4, Math.ceil((ini - fin) / (6 * GR)));
+  o.push(...bez(P(a0, R + f), P(a0, R), P(ini, R), 10));
+  const n = Math.max(2, Math.ceil(Math.abs(ini - fin) / (6 * GR)));
   for (let i = 0; i <= n; i++) o.push(P(ini + (fin - ini) * i / n, R));
-  const a1r = a0 - giro;
-  o.push(...bez(P(fin, R), P(a1r, R), P(a1r, R + f)), P(a1r, R + f), P(a1, r1));
+  o.push(...bez(P(fin, R), P(a1r, R), P(a1r, R + f), 10), P(a1r, R + f), P(a1, r1));
   return o.map(([x, y]) => [r3(x), r3(y)]);
+}
+// un trazo cerrado (vuelta en redondo) se toma como la rotonda misma
+function esRotonda(pts) {
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]), cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+  const ds = pts.map(p => Math.hypot(p[0] - cx, p[1] - cy)), rm = ds.reduce((a, b) => a + b, 0) / ds.length;
+  const cierra = Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) < rm * 0.7;
+  const redondo = ds.every(d => Math.abs(d - rm) < rm * 0.45);
+  let vuelta = 0; for (let i = 1; i < pts.length; i++) { let d = Math.atan2(pts[i][1] - cy, pts[i][0] - cx) - Math.atan2(pts[i - 1][1] - cy, pts[i - 1][0] - cx); d = (d + 3 * Math.PI) % (2 * Math.PI) - Math.PI; vuelta += d; }
+  return cierra && redondo && Math.abs(vuelta) > 1.6 * Math.PI ? {x: r3(cx), y: r3(cy), r: r3(rm * 0.75)} : null;
 }
 // trazo común: se simplifica, los tramos se enderezan a ángulos prolijos y las esquinas se redondean
 function trazoProlijo(pts, w, m) {
@@ -360,6 +371,8 @@ function trazoProlijo(pts, w, m) {
 }
 function prolijar(pts) {
   const m = Math.max(dis.fondo.w, dis.fondo.h), w = r3(m * 0.045);
+  const ro = esRotonda(pts);
+  if (ro) return {rotonda: ro};
   // si el trazo pasa cerca de una rotonda, se dibuja como movimiento en la rotonda
   const rots = dis.el.filter(e => e.t === 'circ');
   for (const ro of rots) { const cerca = Math.min(...pts.map(p => Math.hypot(p[0] - ro.x, p[1] - ro.y))); if (cerca < ro.r * 2.6 + w * 2) return {pts: trazoRotonda(pts, ro, w), w}; }
@@ -370,7 +383,12 @@ function arriba() {
   if (arr.tipo === 'trazo') {
     const m = Math.max(dis.fondo.w, dis.fondo.h);
     const largo = arr.pts.reduce((s, p, i) => i ? s + Math.hypot(p[0] - arr.pts[i - 1][0], p[1] - arr.pts[i - 1][1]) : 0, 0);
-    if (arr.pts.length > 1 && largo > m * 0.05) { const pr = $('#iProl').checked ? prolijar(arr.pts) : {pts: suavizar(arr.pts, m * 0.012), w: r3(m * 0.045)}; dis.el.push({t: 'tr', pts: pr.pts, w: pr.w, punta: true}); sel = dis.el.length - 1; props(); }
+    if (arr.pts.length > 1 && largo > m * 0.05) {
+      const pr = $('#iProl').checked ? prolijar(arr.pts) : {pts: suavizar(arr.pts, m * 0.012), w: r3(m * 0.045)};
+      if (pr.rotonda) dis.el.unshift({t: 'circ', ...pr.rotonda, franjas: true});   // dibujaste un círculo: es la rotonda (va al fondo, debajo de las flechas)
+      else dis.el.push({t: 'tr', pts: pr.pts, w: pr.w, punta: true});
+      sel = pr.rotonda ? 0 : dis.el.length - 1; props();
+    }
     else deshacer.pop();
   } else if (arr.tipo === 'mover' && !arr.movio) deshacer.pop();
   arr = null; dibujar();

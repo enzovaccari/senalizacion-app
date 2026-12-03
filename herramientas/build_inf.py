@@ -2,7 +2,7 @@ import json, sys
 sys.path.insert(0, '/home/claude/cat')
 src = open('/home/claude/cat/build.py').read(); src = src[:src.index('# código, nombre')]
 exec(src)  # dp, dpring, enc
-D = json.load(open('inf.json'))
+D = json.load(open(sys.argv[2] if len(sys.argv) > 2 else 'inf.json'))
 PAL = []
 def pal(c):
     c = c.lower()

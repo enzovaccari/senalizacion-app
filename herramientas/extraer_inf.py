@@ -17,7 +17,9 @@ vl = [e for e in L if abs(e.dxf.start.x - e.dxf.end.x) < 0.01 and abs(e.dxf.star
 tabla = set(id(e) for e in hl + vl)
 ys = sorted(set(round(e.dxf.start.y, 2) for e in hl), reverse=True)
 xs = sorted(set(round(e.dxf.start.x, 1) for e in vl))
-X0, X1, X2 = xs[0], xs[1], xs[-1]
+MODO = 'tabla' if len(ys) > 3 and len(xs) >= 2 else 'sueltos'
+if MODO == 'tabla': X0, X1, X2 = xs[0], xs[1], xs[-1]
+else: X0 = X1 = X2 = 0
 
 def aplanar(e, prof=0):
     if e.dxftype() == 'INSERT' and prof < 6:
@@ -136,42 +138,42 @@ def fila(i, xa, xb):
     for e in izq: planos += aplanar(e)
     return planos, der
 
-# --- rutero vacío (fila 0) ---
-ents, _ = fila(0, X0, X1)
-r = normalizar(capturar(ents)); 
-lib['RUTERO'] = {'nom': 'Rutero', 'tipo': 'rutero', 'items': r['items'], 'w': r['w'], 'h': r['h'], 'auto': True, 'lbl': {'x': 0, 'y': 4, 's': 46}}
+if MODO == 'tabla':
+    # --- rutero vacío (fila 0) ---
+    ents, _ = fila(0, X0, X1)
+    r = normalizar(capturar(ents)); 
+    lib['RUTERO'] = {'nom': 'Rutero', 'tipo': 'rutero', 'items': r['items'], 'w': r['w'], 'h': r['h'], 'auto': True, 'lbl': {'x': 0, 'y': 4, 's': 46}}
 
-# --- flechas (fila 36): la que apunta para arriba ---
-ents, _ = fila(36, X0, X2)
-arriba = max(ents, key=lambda e: caja(e).size.y - caja(e).size.x)
-r = normalizar(capturar([arriba]), rellenar=True)
-lib['FLECHA'] = {'nom': 'Flecha', 'tipo': 'flecha', 'items': [dict(it, c='#ffffff') for it in r['items']], 'w': r['w'], 'h': r['h'], 'auto': True}
+    # --- flechas (fila 36): la que apunta para arriba ---
+    ents, _ = fila(36, X0, X2)
+    arriba = max(ents, key=lambda e: caja(e).size.y - caja(e).size.x)
+    r = normalizar(capturar([arriba]), rellenar=True)
+    lib['FLECHA'] = {'nom': 'Flecha', 'tipo': 'flecha', 'items': [dict(it, c='#ffffff') for it in r['items']], 'w': r['w'], 'h': r['h'], 'auto': True}
 
-# --- pictogramas (fila 35) ---
-ents, _ = fila(35, X0, X2)
-grupos = agrupar(ents, 0.05)
-grupos = sorted(grupos, key=lambda g: (-round(bbox.extents(g, fast=True).center.y / 8), bbox.extents(g, fast=True).center.x))
-n = 0
-for g in grupos:
-    b = bbox.extents(g, fast=True)
-    if max(b.size.x, b.size.y) < 2: continue
-    it = capturar(g)
-    it = [x for x in it if not (x[0] == 'S' and x[1][:7].lower() in ('#0000ff', '#7f7fff', '#9999ff', '#a5a5ff', '#5f5fff'))]  # quito los recuadros de construcción
-    r = normalizar(it)
-    if not r: continue
-    n += 1; lib['PIC%02d' % n] = {'nom': 'Pictograma %d' % n, 'tipo': 'pic', 'items': r['items'], 'w': r['w'], 'h': r['h'], 'auto': True}
+    # --- pictogramas (fila 35) ---
+    ents, _ = fila(35, X0, X2)
+    grupos = agrupar(ents, 0.05)
+    grupos = sorted(grupos, key=lambda g: (-round(bbox.extents(g, fast=True).center.y / 8), bbox.extents(g, fast=True).center.x))
+    n = 0
+    for g in grupos:
+        b = bbox.extents(g, fast=True)
+        if max(b.size.x, b.size.y) < 2: continue
+        it = capturar(g)
+        it = [x for x in it if not (x[0] == 'S' and x[1][:7].lower() in ('#0000ff', '#7f7fff', '#9999ff', '#a5a5ff', '#5f5fff'))]  # quito los recuadros de construcción
+        r = normalizar(it)
+        if not r: continue
+        n += 1; lib['PIC%02d' % n] = {'nom': 'Pictograma %d' % n, 'tipo': 'pic', 'items': r['items'], 'w': r['w'], 'h': r['h'], 'auto': True}
+
 
 # --- fondos y señales de ejemplo (filas 1..34) ---
 def es_num(t): return re.fullmatch(r'\s*\d{1,3}\s*', t) is not None
-for i in range(1, 35):
-    ents, der = fila(i, X0, X1)
-    if not ents: continue
+def procesar(i, ents, der, alto_fila, ancho_max):
+    if not ents: return
     med = next((m for m in der if re.match(r'^\s*\d+[.,]\d+\s*x\s*\d+[.,]\d+', m)), None)
     textos = [e for e in ents if e.dxftype() in ('TEXT', 'MTEXT')]
     otros = [e for e in ents if e not in textos]
     bs = {id(e): caja(e) for e in otros}
-    alto_fila = ys[i] - ys[i + 1]
-    otros = [e for e in otros if bs[id(e)] and bs[id(e)].size.y < 0.95 * alto_fila and bs[id(e)].size.x < (X1 - X0) * 0.98]
+    otros = [e for e in otros if bs[id(e)] and bs[id(e)].size.y < 0.95 * alto_fila and bs[id(e)].size.x < ancho_max]
     # fondo: lo más grande que haya
     grande = max(otros, key=lambda e: bs[id(e)].size.x * bs[id(e)].size.y) if otros else None
     FB = bbox.extents(otros, fast=True) if otros else bbox.extents(textos)
@@ -324,6 +326,25 @@ for i in range(1, 35):
     if div is not None: fondo['div'] = div
     plantillas.append({'nom': 'Ejemplo %d' % i, 'fila': i, 'med': med or '', 'fondo': fondo, 'el': elems})
 
+
+if MODO == 'tabla':
+    for i in range(1, 35):
+        ents, der = fila(i, X0, X1)
+        if ents: procesar(i, ents, der, ys[i] - ys[i + 1], (X1 - X0) * 0.98)
+else:
+    # señales sueltas (sin tabla): cada grupo de cosas separado del resto es una señal
+    todo = [(e, b) for e, b in info]
+    todo.sort(key=lambda x: x[1].extmin.x)
+    grupos_s, act, fin = [], [], None
+    for e, b in todo:
+        if act and b.extmin.x > fin + 5: grupos_s.append(act); act = []; fin = None
+        act.append(e); fin = b.extmax.x if fin is None else max(fin, b.extmax.x)
+    if act: grupos_s.append(act)
+    for k, g in enumerate(grupos_s):
+        planos = []
+        for e in g: planos += aplanar(e)
+        bb = bbox.extents(g, fast=True)
+        procesar(100 + k, planos, [], bb.size.y * 1.05 + 1, bb.size.x * 1.05 + 1)
 json.dump({'lib': lib, 'plantillas': plantillas}, open(OUT, 'w'))
 print('lib', len(lib), 'plantillas', len(plantillas))
 for p in plantillas: print(p['fila'], p['fondo'], len(p['el']), [e.get('txt') or e.get('lbl') or e.get('cod') or e['t'] for e in p['el']][:8])
