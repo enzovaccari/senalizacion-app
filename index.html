@@ -148,7 +148,7 @@ dialog::backdrop{background:#0008}
     <h2 id="formTit">Nueva señal</h2>
 
     <label class="l" for="inProg" style="margin-top:0">Km (como en la planilla: 13.250 ó 13+1040)</label>
-    <div class="prog"><input type="text" inputmode="decimal" id="inProg" autocomplete="off" placeholder="000+000"></div>
+    <div class="prog" style="display:flex;gap:6px"><input type="text" inputmode="decimal" id="inProg" autocomplete="off" placeholder="000+000" style="flex:1"><button class="ghost" id="btnKmGps" title="Calcular el Km con el GPS">📍 Km por GPS</button></div>
     <div class="hint" id="progHint"></div>
     <div class="nud" id="nud">
       <button data-d="-100">−100</button><button data-d="-10">−10</button><button data-d="-1">−1</button>
@@ -335,6 +335,7 @@ dialog::backdrop{background:#0008}
 <script src="dibujos.js"></script>
 <script src="inf.js"></script>
 <script src="informativas.js"></script>
+<script src="geo.js"></script>
 <script src="mapa.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
 <script src="app.js"></script>

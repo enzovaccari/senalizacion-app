@@ -1,0 +1,49 @@
+// Progresiva <-> ubicación, con los ejes de las rutas nacionales calibrados con los postes kilométricos
+// (ejes/rN.json, generados con herramientas/calibrar.py desde los shapefiles de la DNV).
+// Cada ruta tiene tramos de puntos [lat, lon, km en metros]; entre postes el Km se reparte a lo largo del eje.
+(() => {
+'use strict';
+const cache = new Map();
+const numRuta = r => { const m = String(r || '').match(/\d+/); return m ? +m[0] : null; };
+async function cargar(ruta) {
+  const n = numRuta(ruta); if (n == null) return null;
+  if (cache.has(n)) return cache.get(n);
+  let eje = null;
+  try {
+    const r = await fetch(`ejes/r${n}.json`); if (!r.ok) throw 0;
+    const d = await r.json();
+    const tramos = d.tramos.map(t => { const q = []; let a = 0, b = 0, c = 0; for (let i = 0; i < t.length; i += 3) { a += t[i]; b += t[i + 1]; c += t[i + 2]; q.push([a / 1e6, b / 1e6, c]); } return q; });
+    eje = {ruta: n, tramos, postes: d.postes};
+  } catch (e) { eje = null; }
+  cache.set(n, eje); return eje;
+}
+// punto más cercano del eje: Km (m), distancia al eje (m) y sentido del eje en ese lugar
+function km(eje, la, lo) {
+  if (!eje) return null;
+  const K = 111320, kx = K * Math.cos(la * Math.PI / 180); let mejor = null;
+  for (const q of eje.tramos) for (let i = 0; i < q.length - 1; i++) {
+    const [a1, o1, k1] = q[i], [a2, o2, k2] = q[i + 1];
+    const x1 = (o1 - lo) * kx, y1 = (a1 - la) * K, x2 = (o2 - lo) * kx, y2 = (a2 - la) * K, dx = x2 - x1, dy = y2 - y1, L = dx * dx + dy * dy || 1e-9;
+    const t = Math.max(0, Math.min(1, -(x1 * dx + y1 * dy) / L)), d = Math.hypot(x1 + t * dx, y1 + t * dy);
+    if (!mejor || d < mejor.dist) mejor = {km: k1 + t * (k2 - k1), dist: d};
+  }
+  return mejor;
+}
+// lugar de una progresiva: sobre el eje, corrido al costado según el lado de la señal
+const CORRIDO = {D: 8, LD: 25, I: -8, LI: -25, A: 0};
+function punto(eje, m, lado) {
+  if (!eje || !isFinite(m)) return null;
+  for (const q of eje.tramos) for (let i = 0; i < q.length - 1; i++) {
+    const [a1, o1, k1] = q[i], [a2, o2, k2] = q[i + 1];
+    if (!(Math.min(k1, k2) <= m && m <= Math.max(k1, k2)) || k1 === k2) continue;
+    const t = (m - k1) / (k2 - k1), la = a1 + t * (a2 - a1), lo = o1 + t * (o2 - o1);
+    const K = 111320, kx = K * Math.cos(la * Math.PI / 180), s = k2 > k1 ? 1 : -1;
+    let ex = (o2 - o1) * kx * s, ey = (a2 - a1) * K * s; const L = Math.hypot(ex, ey) || 1; ex /= L; ey /= L;
+    const c = CORRIDO[lado] || 0;   // a la derecha del sentido de avance de la progresiva: (ey, -ex)
+    return {lat: +(la + (-ex * c) / K).toFixed(7), lon: +(lo + (ey * c) / kx).toFixed(7)};
+  }
+  return null;
+}
+const texto = m => { const r = Math.round(m); return Math.floor(r / 1000) + '.' + String(r % 1000).padStart(3, '0'); };
+window.GEO = {cargar, km, punto, texto, numRuta};
+})();

@@ -154,14 +154,14 @@ function renderFotos() {
   });
 }
 function limpiar(mantener = true) {
-  F.cod = mantener ? F.cod : null; if (!mantener) F.pic = null; F.fotos = []; F.lat = F.lon = null; F.edit = null; F.rot = 0; F.esp = false;
+  F.cod = mantener ? F.cod : null; if (!mantener) F.pic = null; F.fotos = []; F.lat = F.lon = null; F.edit = null; F.rot = 0; F.esp = false; F.kmAuto = false;
   $('#inVal').value = ''; $('#inLey').value = ''; $('#inObs').value = ''; $('#inMed').value = '';
   if (F.cod && sen(F.cod).med) { $('#inMed').value = sen(F.cod).med; $('#inMed').dataset.auto = '1'; }
   $('#gpsTxt').textContent = ''; $('#formTit').textContent = 'Nueva señal'; $('#btnGuardar').textContent = 'Guardar señal'; $('#edBar').style.display = 'none';
   renderSel(); renderFotos(); renderTabla();
 }
 function cargar(it) {
-  F.edit = it.id; F.cod = it.cod; F.pic = it.pic || null; F.dis = it.lay && it.lay.dis ? JSON.parse(JSON.stringify(it.lay.dis)) : null; F.rot = normRot(it.rot); F.esp = !!it.esp; F.lado = it.lado; F.est = it.est; F.fotos = [...(it.fotos || [])]; F.lat = it.lat; F.lon = it.lon;
+  F.edit = it.id; F.kmAuto = !!it.kmAuto; F.cod = it.cod; F.pic = it.pic || null; F.dis = it.lay && it.lay.dis ? JSON.parse(JSON.stringify(it.lay.dis)) : null; F.rot = normRot(it.rot); F.esp = !!it.esp; F.lado = it.lado; F.est = it.est; F.fotos = [...(it.fotos || [])]; F.lat = it.lat; F.lon = it.lon;
   $('#inProg').value = it.prog || ''; $('#inVal').value = it.val || ''; $('#inLey').value = it.ley || ''; $('#inObs').value = it.obs || ''; $('#inMed').value = it.med || '';
   segSet('#segLado', F.lado); renderLetras();
   $('#gpsTxt').textContent = it.lat ? `GPS ${(+it.lat).toFixed(5)}, ${(+it.lon).toFixed(5)}` : 'Sin ubicación: tocá "Ubicar aquí con GPS" o ubicala en el Mapa';
@@ -188,7 +188,7 @@ $('#btnGuardar').onclick = () => {
   if (!F.cod) { toast('Elegí una señal del catálogo'); return; }
   if (F.cod !== 'PK' && isNaN(progNum(prog))) { toast('Falta el Km o no se entiende'); $('#inProg').focus(); return; }
   if (F.cod === 'PK' && !$('#inVal').value.trim()) { toast('Poné el número de PK'); $('#inVal').focus(); return; }
-  const data = {prog, lado: F.lado, cod: F.cod, pic: sen(F.cod).pl ? F.pic : null, val: $('#inVal').value.trim(), ley: $('#inLey').value.trim(), est: F.est, med: $('#inMed').value.trim(), obs: $('#inObs').value.trim(), fotos: F.fotos, rot: normRot(F.rot), esp: !!F.esp, lay: F.cod === 'INF' && F.dis ? {dis: F.dis} : undefined};
+  const data = {prog, lado: F.lado, cod: F.cod, pic: sen(F.cod).pl ? F.pic : null, val: $('#inVal').value.trim(), ley: $('#inLey').value.trim(), est: F.est, med: $('#inMed').value.trim(), obs: $('#inObs').value.trim(), fotos: F.fotos, rot: normRot(F.rot), esp: !!F.esp, kmAuto: !!F.kmAuto, lay: F.cod === 'INF' && F.dis ? {dis: F.dis} : undefined};
   let it;
   if (F.edit) { it = p.items.find(i => i.id === F.edit); Object.assign(it, data); toast('Cambios guardados'); }
   else { it = {id: uid(), t: Date.now(), lat: F.lat, lon: F.lon, ...data}; p.items.push(it); toast(`${F.cod} guardada en ${prog || 'PK ' + data.val}`); if ($('#gpsAuto').checked && !it.lat) pedirGps(it); }
@@ -196,6 +196,34 @@ $('#btnGuardar').onclick = () => {
   save(); renderRecent(); limpiar(true);
 };
 $('#btnCancel').onclick = () => limpiar(true);
+/* ---------- progresiva por GPS (geo.js: ejes de las rutas calibrados con los postes) ---------- */
+const ejeProy = () => window.GEO ? window.GEO.cargar(proy().ruta) : Promise.resolve(null);
+// Km de un punto: null si la ruta no tiene eje o el punto está lejos de la ruta
+async function kmDe(lat, lon) { const e = await ejeProy(), r = e && window.GEO.km(e, lat, lon); return r && r.dist < 150 ? r : null; }
+// una señal movida (GPS o mapa): si su Km venía del GPS, se recalcula; si lo escribieron a mano, se respeta
+async function actualizarKm(it) {
+  if (!it.kmAuto || it.lat == null) return false;
+  const r = await kmDe(+it.lat, +it.lon); if (!r) return false;
+  const t = window.GEO.texto(r.km); if (t === it.prog) return false;
+  it.prog = t; save(); renderTabla(); if (F.edit === it.id) $('#inProg').value = t; return t;
+}
+window.actualizarKm = actualizarKm;
+$('#inProg').addEventListener('input', () => { F.kmAuto = false; });
+$('#btnKmGps').onclick = () => {
+  if (!navigator.geolocation) return;
+  $('#gpsTxt').textContent = 'Buscando GPS…';
+  navigator.geolocation.getCurrentPosition(async pos => {
+    const la = +pos.coords.latitude.toFixed(7), lo = +pos.coords.longitude.toFixed(7);
+    F.lat = la; F.lon = lo; $('#gpsTxt').textContent = `GPS ${la.toFixed(5)}, ${lo.toFixed(5)} (±${Math.round(pos.coords.accuracy)} m)`;
+    const it = F.edit ? proy().items.find(i => i.id === F.edit) : null; if (it) { it.lat = la; it.lon = lo; save(); }
+    if (!proy().ruta) { toast('Poné el número de ruta en el proyecto para calcular el Km'); return; }
+    const r = await kmDe(la, lo);
+    if (!r) { toast((await ejeProy()) ? 'Estás lejos de la ruta o en un tramo sin postes: escribí el Km a mano' : 'Esta ruta todavía no tiene postes calibrados: escribí el Km a mano'); return; }
+    $('#inProg').value = window.GEO.texto(r.km); F.kmAuto = true; if (it) it.kmAuto = true;
+    $('#inProg').dispatchEvent(new Event('change'));
+    toast(`Km ${window.GEO.texto(r.km)} (a ${Math.round(r.dist)} m del eje)`);
+  }, () => { $('#gpsTxt').textContent = 'No se pudo obtener el GPS'; }, {enableHighAccuracy: true, timeout: 15000, maximumAge: 0});
+};
 // parado junto a la señal: toma la posición actual (funciona sin internet, el GPS usa los satélites)
 $('#btnAqui').onclick = () => {
   const it = proy().items.find(i => i.id === F.edit); if (!it || !navigator.geolocation) return;
@@ -204,6 +232,7 @@ $('#btnAqui').onclick = () => {
     it.lat = +pos.coords.latitude.toFixed(7); it.lon = +pos.coords.longitude.toFixed(7); F.lat = it.lat; F.lon = it.lon; save();
     $('#gpsTxt').textContent = `GPS ${it.lat.toFixed(5)}, ${it.lon.toFixed(5)} (±${Math.round(pos.coords.accuracy)} m)`;
     toast(pos.coords.accuracy > 15 ? `Ubicada, pero el GPS está impreciso (±${Math.round(pos.coords.accuracy)} m): probá de nuevo en un momento` : 'Señal ubicada aquí');
+    it.ubic = 'gps'; actualizarKm(it).then(t => { if (t) toast('Señal ubicada · Km actualizado a ' + t); });
   }, () => { $('#gpsTxt').textContent = 'No se pudo obtener el GPS'; toast('No se pudo obtener el GPS: revisá que la ubicación esté activada'); }, {enableHighAccuracy: true, timeout: 15000, maximumAge: 0});
 };
 $('#btnBorrar').onclick = async () => {
@@ -634,11 +663,11 @@ $('#xJson').onclick = async () => {
 };
 
 /* ---------- mapa (mapa.js) ---------- */
-$('#btnMapa').onclick = () => window.abrirMapa({proy, sen, svgSen, espejo, picDe, LADOS, rotulo: rotuloMapa, save: () => { save(); renderTabla(); }, toast, cargar, editando: () => F.edit ? proy().items.find(i => i.id === F.edit) : null});
+$('#btnMapa').onclick = () => window.abrirMapa({proy, sen, svgSen, espejo, picDe, LADOS, rotulo: rotuloMapa, ejeProy, actualizarKm, progNum, renderTabla, save: () => { save(); renderTabla(); }, toast, cargar, editando: () => F.edit ? proy().items.find(i => i.id === F.edit) : null});
 
 /* ---------- arranque ---------- */
 segSet('#segLado', F.lado); renderLetras();
-idbOpen().then(() => { renderProys(); renderRecent(); limpiar(false); });
+idbOpen().then(() => { renderProys(); renderRecent(); limpiar(false); ejeProy(); });   // el eje de la ruta queda guardado para usarlo sin internet
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 // cuando termina de cargar la letra DNV se redibujan la planilla y la señal elegida
 if (document.fonts) document.fonts.load('20px DNV').then(() => { renderTabla(); renderSel(); }).catch(() => {});

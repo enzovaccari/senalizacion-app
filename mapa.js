@@ -19,38 +19,62 @@ const tieneGps = it => it.lat != null && it.lat !== '' && !isNaN(+it.lat) && it.
 function armar() {
   const d = document.createElement('dialog'); d.id = 'dMapa'; d.className = 'dmapa';
   d.innerHTML = `<div class="mh"><h3 id="mTit">Mapa del proyecto</h3>
-    <button class="ghost" id="mYo">◎ Dónde estoy</button><button class="ghost" id="mAjustar">Ver todas</button><button class="ghost" id="mBajar">⬇ Bajar mapa de la zona</button><button class="ghost" data-close>Cerrar</button></div>
+    <button class="ghost" id="mYo">◎ Dónde estoy</button><button class="ghost" id="mAjustar">Ver todas</button><button class="ghost" id="mKm">Ubicar por Km las que faltan</button><button class="ghost" id="mBajar">⬇ Bajar mapa de la zona</button><button class="ghost" data-close>Cerrar</button></div>
     <div id="mAviso" class="mAviso" style="display:none"></div><div id="mMapa"></div>`;
   document.body.appendChild(d);
   const st = document.createElement('style');
   st.textContent = `.dmapa{width:98vw;max-width:98vw;height:96vh;max-height:96vh}.dmapa #mMapa{height:calc(96vh - 70px)}
   .dmapa .mAviso{background:#fff3c4;color:#000;padding:8px 14px;font-weight:600}
   .mk{background:none;border:0}.mk svg{filter:drop-shadow(0 1px 2px #0008)}.mk b{position:absolute;left:100%;top:0;font:700 11px system-ui;background:#fff;color:#000;padding:0 3px;border-radius:3px;white-space:nowrap}
-  .mpop table{border-collapse:collapse;width:auto}.mpop td,.mpop tr{border:0!important;height:auto!important;padding:1px 8px 1px 0!important;vertical-align:top;background:none!important;font-size:13px}.mpop .row{display:flex;gap:6px;margin-top:8px}.mpop button,.mpop a{border:1px solid #ccc;border-radius:8px;padding:6px 10px;background:#f4f4f4;color:#000;text-decoration:none;font-weight:600}`;
+  .mpop table{border-collapse:collapse;width:auto}.mkAprox{opacity:.6}.mkAprox b{background:#fff3c4!important}.mpop td,.mpop tr{border:0!important;height:auto!important;padding:1px 8px 1px 0!important;vertical-align:top;background:none!important;font-size:13px}.mpop .row{display:flex;gap:6px;margin-top:8px}.mpop button,.mpop a{border:1px solid #ccc;border-radius:8px;padding:6px 10px;background:#f4f4f4;color:#000;text-decoration:none;font-weight:600}`;
   document.head.appendChild(st);
   d.querySelector('[data-close]').onclick = () => d.close();
   $('#mYo').onclick = () => mapa.locate({setView: true, maxZoom: 17});
   $('#mAjustar').onclick = () => ajustar();
   $('#mBajar').onclick = () => bajarZona();
+  $('#mKm').onclick = () => ubicarPorKm();
   return d;
 }
 function ajustar() {
   const pts = []; capa.eachLayer(m => pts.push(m.getLatLng()));
   if (pts.length) mapa.fitBounds(window.L.latLngBounds(pts).pad(0.2), {maxZoom: 17});
 }
+let capaEje = null, ejeDe = null;
+async function dibujarEje(A) {
+  const L = window.L, eje = await A.ejeProy();
+  if (!capaEje) capaEje = L.layerGroup().addTo(mapa);
+  if (ejeDe === (eje && eje.ruta)) return; ejeDe = eje && eje.ruta; capaEje.clearLayers();
+  if (!eje) return;
+  eje.tramos.forEach(q => L.polyline(q.map(([a, o]) => [a, o]), {color: '#1e88e5', weight: 3, opacity: 0.6, interactive: false}).addTo(capaEje));
+  eje.postes.forEach(([a, o, k]) => L.circleMarker([a, o], {radius: 4, color: '#1e88e5', fillColor: '#fff', fillOpacity: 1, weight: 2}).bindTooltip('Ruta ' + eje.ruta + ' · Km ' + k).addTo(capaEje));
+}
+// señales sin ubicación: se ubican sobre el eje según su Km (y corridas al costado según su lado)
+async function ubicarPorKm() {
+  const A = A_, eje = await A.ejeProy();
+  if (!eje) { A.toast(A.proy().ruta ? 'Esta ruta todavía no tiene postes calibrados' : 'Poné el número de ruta en el proyecto'); return; }
+  let n = 0, no = 0;
+  A.proy().items.filter(i => !tieneGps(i)).forEach(it => {
+    const m = it.cod === 'PK' ? +it.val * 1000 : A.progNum(it.prog), q = window.GEO.punto(eje, m, it.cod === 'PK' ? 'A' : it.lado);
+    if (q) { it.lat = q.lat; it.lon = q.lon; it.ubic = 'km'; n++; } else no++;
+  });
+  A.save(); dibujar(A); ajustar();
+  A.toast(n ? `${n} señales ubicadas por su Km (se ven más claras hasta que las confirmes en ruta)${no ? ` · ${no} fuera de los tramos con postes` : ''}` : 'No hay señales para ubicar en tramos con postes');
+}
 function dibujar(A) {
   const L = window.L, p = A.proy();
+  dibujarEje(A);
   capa.clearLayers();
   p.items.filter(tieneGps).forEach(it => {
     const s = A.sen(it.cod), pk = it.cod === 'PK';
     const svg = A.svgSen(s, it.val, 34, A.espejo(false, s, it), A.picDe(it), it.lay, it.rot);
-    const icon = L.divIcon({className: 'mk', html: svg + `<b>${esc(A.rotulo(it))}</b>`, iconSize: [34, 34], iconAnchor: [17, 17]});
+    const aprox = it.ubic === 'km';   // ubicada por su progresiva (aproximada): se ve más clara hasta que la confirmen
+    const icon = L.divIcon({className: 'mk' + (aprox ? ' mkAprox' : ''), html: svg + `<b>${aprox ? '≈ ' : ''}${esc(A.rotulo(it))}</b>`, iconSize: [34, 34], iconAnchor: [17, 17]});
     const m = L.marker([+it.lat, +it.lon], {icon, draggable: true, title: `${it.prog || ''} ${it.cod}`}).addTo(capa);
     const filas = [['Km', it.prog], ['Lado', A.LADOS[it.lado]], ['Señal', it.cod + ' — ' + s.nom], ['Valor', it.cod === 'INF' ? '' : it.val], ['Texto', it.ley], ['Qué hacer', it.est], ['Medidas', it.med], ['Obs.', it.obs]].filter(r => r[1]);
     m.bindPopup(() => `<div class="mpop"><table>${filas.map(([a, b]) => `<tr><td><b>${esc(a)}</b></td><td>${esc(b).replace(/\n/g, '<br>')}</td></tr>`).join('')}</table>
       <div class="row"><button data-ed="${esc(it.id)}">Editar</button><a href="https://www.google.com/maps/search/?api=1&query=${(+it.lat).toFixed(6)},${(+it.lon).toFixed(6)}" target="_blank" rel="noopener">Google Maps</a></div>
       <small style="color:#666">Arrastrá la señal para corregir su ubicación.</small></div>`);
-    m.on('dragend', () => { const q = m.getLatLng(); it.lat = +q.lat.toFixed(7); it.lon = +q.lng.toFixed(7); A.save(); A.toast('Ubicación corregida'); });
+    m.on('dragend', async () => { const q = m.getLatLng(); it.lat = +q.lat.toFixed(7); it.lon = +q.lng.toFixed(7); it.ubic = 'mapa'; A.save(); const t = await A.actualizarKm(it); A.toast(t ? 'Ubicación corregida · Km ' + t : 'Ubicación corregida'); dibujar(A); });
   });
   const sin = p.items.filter(i => !tieneGps(i)).length;
   $('#mTit').textContent = `Mapa · ${p.items.length - sin} señales ubicadas${sin ? ` · ${sin} sin ubicación` : ''}`;
@@ -99,8 +123,9 @@ window.abrirMapa = async A => {
     mapa.on('locationerror', () => A.toast('No se pudo obtener tu ubicación'));
     mapa.on('click', ev => {
       if (!ubicar) return;
-      ubicar.lat = +ev.latlng.lat.toFixed(7); ubicar.lon = +ev.latlng.lng.toFixed(7); A.save();
-      A.toast('Señal ubicada: arrastrala para afinar'); ubicar = null; $('#mAviso').style.display = 'none'; dibujar(A);
+      ubicar.lat = +ev.latlng.lat.toFixed(7); ubicar.lon = +ev.latlng.lng.toFixed(7); ubicar.ubic = 'mapa'; A.save();
+      const it = ubicar; A.actualizarKm(it).then(t => A.toast(t ? 'Señal ubicada · Km ' + t : 'Señal ubicada: arrastrala para afinar'));
+      ubicar = null; $('#mAviso').style.display = 'none'; dibujar(A);
     });
     d.addEventListener('click', ev => { const b = ev.target.closest('[data-ed]'); if (!b) return; const it = A.proy().items.find(i => i.id === b.dataset.ed); if (it) { d.close(); A.cargar(it); } });
   }
