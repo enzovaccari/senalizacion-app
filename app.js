@@ -164,7 +164,7 @@ function cargar(it) {
   F.edit = it.id; F.cod = it.cod; F.pic = it.pic || null; F.dis = it.lay && it.lay.dis ? JSON.parse(JSON.stringify(it.lay.dis)) : null; F.rot = normRot(it.rot); F.esp = !!it.esp; F.lado = it.lado; F.est = it.est; F.fotos = [...(it.fotos || [])]; F.lat = it.lat; F.lon = it.lon;
   $('#inProg').value = it.prog || ''; $('#inVal').value = it.val || ''; $('#inLey').value = it.ley || ''; $('#inObs').value = it.obs || ''; $('#inMed').value = it.med || '';
   segSet('#segLado', F.lado); renderLetras();
-  $('#gpsTxt').textContent = it.lat ? `GPS ${(+it.lat).toFixed(5)}, ${(+it.lon).toFixed(5)}` : '';
+  $('#gpsTxt').textContent = it.lat ? `GPS ${(+it.lat).toFixed(5)}, ${(+it.lon).toFixed(5)}` : 'Sin ubicación: tocá "Ubicar aquí con GPS" o ubicala en el Mapa';
   $('#formTit').textContent = 'Editando señal'; $('#btnGuardar').textContent = 'Guardar cambios'; $('#edBar').style.display = 'flex';
   renderSel(); renderFotos(); renderTabla(); progHint();
   $('#form').scrollIntoView({behavior: 'smooth', block: 'start'});
@@ -196,6 +196,16 @@ $('#btnGuardar').onclick = () => {
   save(); renderRecent(); limpiar(true);
 };
 $('#btnCancel').onclick = () => limpiar(true);
+// parado junto a la señal: toma la posición actual (funciona sin internet, el GPS usa los satélites)
+$('#btnAqui').onclick = () => {
+  const it = proy().items.find(i => i.id === F.edit); if (!it || !navigator.geolocation) return;
+  $('#gpsTxt').textContent = 'Buscando GPS…';
+  navigator.geolocation.getCurrentPosition(pos => {
+    it.lat = +pos.coords.latitude.toFixed(7); it.lon = +pos.coords.longitude.toFixed(7); F.lat = it.lat; F.lon = it.lon; save();
+    $('#gpsTxt').textContent = `GPS ${it.lat.toFixed(5)}, ${it.lon.toFixed(5)} (±${Math.round(pos.coords.accuracy)} m)`;
+    toast(pos.coords.accuracy > 15 ? `Ubicada, pero el GPS está impreciso (±${Math.round(pos.coords.accuracy)} m): probá de nuevo en un momento` : 'Señal ubicada aquí');
+  }, () => { $('#gpsTxt').textContent = 'No se pudo obtener el GPS'; toast('No se pudo obtener el GPS: revisá que la ubicación esté activada'); }, {enableHighAccuracy: true, timeout: 15000, maximumAge: 0});
+};
 $('#btnBorrar').onclick = async () => {
   const p = proy(), it = p.items.find(i => i.id === F.edit); if (!it) return;
   if (!(await confirmar(`¿Borrar ${it.cod} en ${it.prog || 'PK ' + it.val}? No se puede deshacer.`))) return;
