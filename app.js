@@ -54,18 +54,18 @@ function progAdd(t, d) {
   return Math.floor(v / 1000) + '.' + String(v % 1000).padStart(3, '0');
 }
 // Nomenclatura de los proyectos: Nº Ruta - inicio (xxxKyyy) - final (wwwKzzz) - Año - Versión (A, B, C…)
-const kDNV = t => { const n = progNum(t); return isNaN(n) ? '' : Math.floor(n / 1000) + 'K' + String(n % 1000).padStart(3, '0'); };
+const kDNV = t => { const n = progNum(t); return isNaN(n) ? '' : String(Math.floor(n / 1000)).padStart(3, '0') + 'k' + String(n % 1000).padStart(3, '0'); };
 function nombreDNV(p) {
   const r = String(p.ruta || '').trim(), d = kDNV(p.desde), h = kDNV(p.hasta);
   if (!r || !d || !h) return '';
-  return [r, d, h, String(p.fecha || '').slice(0, 4) || new Date().getFullYear(), (p.ver || 'A').toUpperCase()].join('-');
+  return [r, d, h, String(p.fecha || '').slice(0, 4) || new Date().getFullYear(), (p.ver || 'A').toUpperCase()].join(' - ');
 }
 // "19-120K500-145K300-2025-A ..." -> {ruta, desde, hasta, anio, ver}; null si no sigue la nomenclatura
 function leerNombre(s) {
-  const m = String(s || '').match(/(\d+[A-Za-z]?)\s*-\s*(\d+)\s*[Kk]\s*(\d{1,3})\s*-\s*(\d+)\s*[Kk]\s*(\d{1,3})\s*-\s*((?:19|20)\d\d)\s*-\s*([A-Za-z]{1,2})(?![A-Za-z])/);
+  const m = String(s || '').match(/(\d+[A-Za-z]?)\s*-\s*(\d+)\s*[Kk]\s*(\d{1,3})\s*-\s*(\d+)\s*[Kk]\s*(\d{1,3})\s*-\s*((?:19|20)\d\d)(?:\s*-\s*([A-Za-z]{1,2})(?![A-Za-z]))?/);
   if (!m) return null;
   const k = (a, b) => a + '.' + b.padStart(3, '0');
-  return {ruta: m[1], desde: k(m[2], m[3]), hasta: k(m[4], m[5]), anio: m[6], ver: m[7].toUpperCase()};
+  return {ruta: m[1], desde: k(m[2], m[3]), hasta: k(m[4], m[5]), anio: m[6], ver: (m[7] || 'A').toUpperCase()};
 }
 const sigVer = v => { v = (v || 'A').toUpperCase(); return v === 'Z' ? 'AA' : v.slice(0, -1) + String.fromCharCode(v.slice(-1).charCodeAt(0) + 1); };
 const itemNum = it => it.cod === 'PK' ? (it.prog ? progNum(it.prog) : (+it.val || 0) * 1000) - 0.5 : progNum(it.prog);
@@ -104,7 +104,12 @@ function renderLetras() {
 }
 const letDesc = l => (DB.letras.find(x => x.l === l) || {}).d || '';
 
-function titulo(p) { return ['Ruta ' + (p.ruta || '?'), p.desde, p.hasta].filter(Boolean).join(' - ') + (p.tramo ? ' ' + p.tramo : ''); }
+// título de las láminas, como en los proyectos de la DNV: "39 - 019k650 - 101k600"
+function titulo(p) {
+  const d = kDNV(p.desde), h = kDNV(p.hasta);
+  if (p.ruta && d && h) return [p.ruta, d, h].join(' - ') + (p.tramo ? ' ' + p.tramo : '');
+  return ['Ruta ' + (p.ruta || '?'), p.desde, p.hasta].filter(Boolean).join(' - ') + (p.tramo ? ' ' + p.tramo : '');
+}
 function renderProys() {
   $('#selProy').innerHTML = DB.proyectos.map(p => `<option value="${esc(p.id)}"${p.id === DB.actual ? ' selected' : ''}>${esc(p.nombre)}</option>`).join('');
 }
