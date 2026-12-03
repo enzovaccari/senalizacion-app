@@ -736,7 +736,7 @@ async function nuevaEn(lat, lon) {
   $('#btnSel').click();   // elegir la señal
 }
 
-$('#btnMapa').onclick = () => window.abrirMapa({nuevaEn,  proy, sen, svgSen, espejo, picDe, LADOS, rotulo: rotuloMapa, ejeProy, actualizarKm, progNum, renderTabla, save: () => { save(); renderTabla(); }, toast, cargar, editando: () => F.edit ? proy().items.find(i => i.id === F.edit) : null});
+$('#btnMapa').onclick = () => window.abrirMapa({nuevaEn, kmDe, proy, sen, svgSen, espejo, picDe, LADOS, rotulo: rotuloMapa, ejeProy, actualizarKm, progNum, renderTabla, save: () => { save(); renderTabla(); }, toast, cargar, editando: () => F.edit ? proy().items.find(i => i.id === F.edit) : null});
 
 /* ---------- arranque ---------- */
 segSet('#segLado', F.lado); renderLetras();
