@@ -554,6 +554,38 @@ async function icono(it) {
   const cv = document.createElement('canvas'); cv.width = cv.height = 96; cv.getContext('2d').drawImage(img, 0, 0, 96, 96);
   const b = await new Promise(r => cv.toBlob(r, 'image/png')); return new Uint8Array(await b.arrayBuffer());
 }
+/* ---------- CAD georreferenciado y puntos para Civil 3D ---------- */
+const conGps = p => p.items.filter(i => i.lat != null && i.lat !== '' && !isNaN(+i.lat) && !isNaN(+i.lon));
+// trazado de la ruta desde OpenStreetMap (necesita internet; si falla, el DXF sale igual sin el trazado)
+async function rutaOSM(p, items) {
+  const n = String(p.ruta || '').replace(/\D/g, ''); if (!n) return null;
+  const la = items.map(i => +i.lat), lo = items.map(i => +i.lon), m = 0.03;
+  const q = `[out:json][timeout:25];way["highway"]["ref"~"(^|;|Ruta )${n}($|;)"](${Math.min(...la) - m},${Math.min(...lo) - m},${Math.max(...la) + m},${Math.max(...lo) + m});out geom;`;
+  try {
+    const ctl = new AbortController(); setTimeout(() => ctl.abort(), 20000);
+    const r = await fetch('https://overpass-api.de/api/interpreter', {method: 'POST', body: 'data=' + encodeURIComponent(q), signal: ctl.signal});
+    const j = await r.json(); return (j.elements || []).filter(w => w.geometry).map(w => w.geometry.map(g => [g.lat, g.lon]));
+  } catch (e) { return null; }
+}
+$('#xGeo').onclick = async () => {
+  const p = proy(), items = conGps(p);
+  if (!items.length) { toast('Ninguna señal tiene ubicación GPS: activá "GPS al guardar" o ubicalas en el Mapa'); return; }
+  toast('Armando el CAD georreferenciado…');
+  try { await document.fonts.load('20px DNV'); } catch (e) {}
+  const osm = navigator.onLine ? await rutaOSM(p, items) : null;
+  await window.exportarDXF({tam: 5, osm});
+  if (p.ruta && !osm) setTimeout(() => toast('Sin el trazado de la ruta (no se pudo bajar de OpenStreetMap)'), 1500);
+};
+$('#xPts').onclick = async () => {
+  const p = proy(), items = conGps(p);
+  if (!items.length) { toast('Ninguna señal tiene ubicación GPS'); return; }
+  const q = v => /[",\n]/.test(v) ? '"' + String(v).replace(/"/g, '""') + '"' : v;
+  const filas = [...items].sort((a, b) => itemNum(a) - itemNum(b)).map((it, i) => {
+    const [e, n] = window.UTM21S(+it.lat, +it.lon);
+    return [i + 1, n.toFixed(3), e.toFixed(3), '0.000', q(`${it.cod} ${rotuloMapa(it)} ${LADOS[it.lado] || ''}`.replace(/\s+/g, ' ').trim())].join(',');
+  });
+  await entregar(new Blob([filas.join('\r\n') + '\r\n'], {type: 'text/csv'}), nomArch(p, 'csv').replace(/\.csv$/, ' puntos PNEZD.csv'));
+};
 $('#xKmz').onclick = async () => {
   const p = proy(), xml = v => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const con = p.items.filter(i => i.lat != null && i.lon != null && i.lat !== '' && !isNaN(+i.lat));
@@ -602,5 +634,11 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.se
 if (document.fonts) document.fonts.load('20px DNV').then(() => { renderTabla(); renderSel(); }).catch(() => {});
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 window.__app = {DB, progNum, filas, proy};
-window.APP = {proy, paginar, layoutCelda, cajaRotulo, G, HEADS, nomArch, entregar};
+// una señal sola (para el CAD georreferenciado): centrada en (0, 0) y con su lado mayor de S unidades
+function celdaSuelta(it, S) {
+  const s = sen(it.cod), m = espejo(it.lado === 'D' || it.lado === 'LD', s, it), pic = picDe(it), rot = normRot(it.rot), b = caja(s, it.val, m, pic, it.lay, rot);
+  const k = S / Math.max(b.w, b.h), vw = b.w * k, vh = b.h * k, vx = -vw / 2, vy = -vh / 2;
+  return {s, it, m, rot, k, cx: vx - b.x0 * k, cy: vy - b.y0 * k, vx, vy, vw, vh, cap: null, pic};
+}
+window.APP = {proy, paginar, layoutCelda, cajaRotulo, G, HEADS, nomArch, entregar, celdaSuelta, rotuloMapa, sen, LADOS, toast};
 }

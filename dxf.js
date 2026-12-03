@@ -67,7 +67,18 @@ function triangular(pts) {
   return out;
 }
 
-window.exportarDXF = async function () {
+// lat/lon (WGS84 ≈ SIRGAS-ROU98) -> UTM zona 21 Sur, en metros (Este, Norte)
+function utm(lat, lon) {
+  const a = 6378137, f = 1 / 298.257222101, k0 = 0.9996, e2 = f * (2 - f), ep2 = e2 / (1 - e2), l0 = -57 * Math.PI / 180;
+  const fi = lat * Math.PI / 180, la = lon * Math.PI / 180, s = Math.sin(fi), c = Math.cos(fi), tn = Math.tan(fi);
+  const N = a / Math.sqrt(1 - e2 * s * s), T = tn * tn, C = ep2 * c * c, A = c * (la - l0);
+  const M = a * ((1 - e2 / 4 - 3 * e2 * e2 / 64 - 5 * e2 ** 3 / 256) * fi - (3 * e2 / 8 + 3 * e2 * e2 / 32 + 45 * e2 ** 3 / 1024) * Math.sin(2 * fi) + (15 * e2 * e2 / 256 + 45 * e2 ** 3 / 1024) * Math.sin(4 * fi) - (35 * e2 ** 3 / 3072) * Math.sin(6 * fi));
+  const E = 500000 + k0 * N * (A + (1 - T + C) * A ** 3 / 6 + (5 - 18 * T + T * T + 72 * C - 58 * ep2) * A ** 5 / 120);
+  const Nn = 10000000 + k0 * (M + N * tn * (A * A / 2 + (5 - T + 9 * C + 4 * C * C) * A ** 4 / 24 + (61 - 58 * T + T * T + 600 * C - 330 * ep2) * A ** 6 / 720));
+  return [E, Nn];
+}
+window.UTM21S = utm;
+window.exportarDXF = async function (geo = null) {
   const {proy, paginar, layoutCelda, cajaRotulo, G, HEADS, nomArch, entregar} = window.APP;
   const {prims, flecha, extras, FUENTES} = window.DIBUJO;
   const estilo = (f, b) => { const k = (f && FUENTES[f]) ? f : 'dnv'; return k.toUpperCase() + (b === false || FUENTES[k].sinNegrita ? '' : 'B'); };
@@ -77,6 +88,7 @@ window.exportarDXF = async function () {
   const ent = (type, layer, kv, color) => { E.push('0', type, '8', layer); if (color) E.push('62', color); kv.forEach(([c, v]) => E.push(c, typeof v === 'number' ? f3(v) : v)); };
   let OX = 0;
   const Y = y => G.H - y; // DXF: y hacia arriba
+  let ext = [0, 0, pages.length * 230, G.H];
   const L = (x1, y1, x2, y2, layer = 'GRILLA') => ent('LINE', layer, [['10', OX + x1], ['20', Y(y1)], ['30', 0], ['11', OX + x2], ['21', Y(y2)], ['31', 0]]);
   const TX = (x, y, h, txt, al = 'l', layer = 'TEXTO', color, style, rot = 0) => {
     txt = ascii(txt); if (!txt) return;
@@ -122,8 +134,61 @@ window.exportarDXF = async function () {
       }
     });
   };
+  // dibuja una señal (bloque + textos encima) con su centro en (c.cx, c.cy)
+  const dibujar = (c, mid) => {
+      // el valor (45, número de ruta, destinos) va dentro del bloque como texto aparte, así el bloque sirve para todas
+      const conValor = !c.s.d && !!(c.it.val && !['PK', 'VEL', 'CHEV', 'E-DEL'].includes(c.s.cod));
+      // la señal se dibuja con su centro en (cx, cy), escala sc, espejada y girada como en la planilla
+      const sc = c.k, cx = c.cx, cy = c.cy, rot = c.rot || 0, a = rot * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a);
+      const P = (dx, dy) => [cx + (dx * ca - dy * sa) * sc, cy + (dx * sa + dy * ca) * sc];   // punto del dibujo -> lámina
+      const sx = c.m ? -1 : 1;
+      if (c.s.cod === 'INF') { informativa(c, sc, rot, P); if (c.it.est && !geo) TX(c.vx + c.vw + 0.4, c.vy + 1.2, 2.6, c.it.est, 'l', 'LETRAS', 1); return; }
+      const bn = bname(c.s.cod); if (!used.has(bn)) used.set(bn, c.s);
+      ent('INSERT', 'SENALES', [['2', bn], ['10', OX + cx], ['20', Y(cy)], ['30', 0], ['41', sx * sc], ['42', sc], ['43', sc], ['50', f3(-rot)]]);
+      if (c.s.d) {
+        // señales del catálogo DNV: número, texto y pictograma van encima del bloque
+        const ex = extras(c.s, c.it.val, c.pic, c.it.lay);
+        if (ex.pic) {
+          const pb = bname(ex.pic.s.cod); if (!used.has(pb)) used.set(pb, {...ex.pic.s, _esp: false});
+          const psx = ex.pic.s._esp ? -sx : sx;
+          const k = sc * ex.pic.k, [px, py] = P(sx * ex.pic.dx, ex.pic.dy);
+          ent('INSERT', 'SENALES', [['2', pb], ['10', OX + px], ['20', Y(py)], ['30', 0], ['41', psx * k], ['42', k], ['43', k], ['50', f3(-rot)]]);
+        }
+        ex.textos.forEach(t => { const [tx, ty] = P(sx * t.x, t.y); TX(tx, ty, t.s * 0.72 * sc, t.txt, 'c', 'VALOR', aci(t.c || '#111111'), estilo(t.f, t.b), rot); });
+      }
+      if (conValor) {
+        const v = c.it.val.split('\n')[0], S = 104 * sc;
+        const circ = c.s.forma === 'circ', [tx, ty] = P(0, circ ? -104 * 0.05 : 0);
+        TX(tx, ty, Math.min(S * (circ ? 0.32 : 0.2), S * 1.3 / Math.max(2, ascii(v).length)), v, 'c', 'VALOR', c.s.forma.startsWith('rect') && c.s.forma !== 'rectama' && c.s.forma !== 'rectblanco' ? 255 : 250, undefined, rot);
+      }
+      if (c.it.est && !geo) TX(c.vx + c.vw + 0.4, c.vy + 1.2, 2.6, c.it.est, 'l', 'LETRAS', 1);
+      if (c.cap) { const ls = c.it.ley.split('\n').slice(0, 3); ls.forEach((l, k2) => TX(c.cap.x, mid + (k2 - (ls.length - 1) / 2) * c.cap.h * 1.25, c.cap.h, l, c.cap.al)); }
+
+  };
+  // ---- CAD georreferenciado: cada señal con GPS en su coordenada UTM (metros), con su rótulo ----
+  if (geo) {
+    const S = geo.tam || 5, items = p.items.filter(i => i.lat != null && i.lat !== '' && !isNaN(+i.lat) && !isNaN(+i.lon));
+    if (!items.length) { window.APP.toast && window.APP.toast('Ninguna señal tiene ubicación'); return; }
+    let x0 = 1e12, y0 = 1e12, x1 = -1e12, y1 = -1e12;
+    items.forEach(it => {
+      const [e, n] = utm(+it.lat, +it.lon);
+      x0 = Math.min(x0, e); y0 = Math.min(y0, n); x1 = Math.max(x1, e); y1 = Math.max(y1, n);
+      const c = window.APP.celdaSuelta(it, S), dy = G.H - n;
+      c.cx += e; c.vx += e; c.cy += dy; c.vy += dy;
+      dibujar(c, 0);
+      ent('POINT', 'UBICACION', [['10', e], ['20', n], ['30', 0]]);
+      TX(c.vx + c.vw + S * 0.15, c.vy + c.vh / 2, S * 0.2, window.APP.rotuloMapa(it), 'l', 'ETIQUETAS');
+    });
+    // trazado de la ruta tomado de OpenStreetMap (si hay internet y el proyecto tiene número de ruta)
+    if (geo.osm) geo.osm.forEach(linea => {
+      E.push('0', 'POLYLINE', '8', 'RUTA_OSM', '66', '1', '10', '0', '20', '0', '30', '0', '70', '0');
+      linea.forEach(([la, lo]) => { const [e, n] = utm(la, lo); E.push('0', 'VERTEX', '8', 'RUTA_OSM', '10', f3(e), '20', f3(n), '30', '0'); });
+      E.push('0', 'SEQEND', '8', 'RUTA_OSM');
+    });
+    ext = [x0 - 50, y0 - 50, x1 + 50, y1 + 50];
+  }
   let lam = +p.lam || 1;
-  pages.forEach((rows, pi) => {
+  if (!geo) pages.forEach((rows, pi) => {
     OX = pi * 230;
     [[0, 0, G.W, 0], [G.W, 0, G.W, G.H], [G.W, G.H, 0, G.H], [0, G.H, 0, 0]].forEach(([a, b, c, d]) => ent('LINE', 'MARCO', [['10', OX + a], ['20', b], ['30', 0], ['11', OX + c], ['21', d], ['31', 0]]));
     const bottom = G.top + G.hHead + G.rows * G.hRow;
@@ -135,35 +200,7 @@ window.exportarDXF = async function () {
       const y = G.top + G.hHead + ri * G.hRow, mid = y + G.hRow / 2;
       if (r.pk) { TX(G.x0 + 6, mid + 1, 3.6, 'PK ' + r.pk.val, 'l', 'KM', 5); if (r.pk.est) TX(G.x0 + 20, mid - 2.5, 3, r.pk.est, 'l', 'LETRAS', 1); if (r.pk.obs) TX(G.cols[5] + 2, mid, 2.8, r.pk.obs, 'l', 'OBS'); return; }
       TX(G.x0 + 4, mid, 3.4, r.prog, 'l', 'KM');
-      [['LI', 1], ['I', 2], ['D', 3], ['LD', 4]].forEach(([k, col]) => layoutCelda(r[k], col, y).forEach(c => {
-        // el valor (45, número de ruta, destinos) va dentro del bloque como texto aparte, así el bloque sirve para todas
-        const conValor = !c.s.d && !!(c.it.val && !['PK', 'VEL', 'CHEV', 'E-DEL'].includes(c.s.cod));
-        // la señal se dibuja con su centro en (cx, cy), escala sc, espejada y girada como en la planilla
-        const sc = c.k, cx = c.cx, cy = c.cy, rot = c.rot || 0, a = rot * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a);
-        const P = (dx, dy) => [cx + (dx * ca - dy * sa) * sc, cy + (dx * sa + dy * ca) * sc];   // punto del dibujo -> lámina
-        const sx = c.m ? -1 : 1;
-        if (c.s.cod === 'INF') { informativa(c, sc, rot, P); if (c.it.est) TX(c.vx + c.vw + 0.4, c.vy + 1.2, 2.6, c.it.est, 'l', 'LETRAS', 1); return; }
-        const bn = bname(c.s.cod); if (!used.has(bn)) used.set(bn, c.s);
-        ent('INSERT', 'SENALES', [['2', bn], ['10', OX + cx], ['20', Y(cy)], ['30', 0], ['41', sx * sc], ['42', sc], ['43', sc], ['50', f3(-rot)]]);
-        if (c.s.d) {
-          // señales del catálogo DNV: número, texto y pictograma van encima del bloque
-          const ex = extras(c.s, c.it.val, c.pic, c.it.lay);
-          if (ex.pic) {
-            const pb = bname(ex.pic.s.cod); if (!used.has(pb)) used.set(pb, {...ex.pic.s, _esp: false});
-            const psx = ex.pic.s._esp ? -sx : sx;
-            const k = sc * ex.pic.k, [px, py] = P(sx * ex.pic.dx, ex.pic.dy);
-            ent('INSERT', 'SENALES', [['2', pb], ['10', OX + px], ['20', Y(py)], ['30', 0], ['41', psx * k], ['42', k], ['43', k], ['50', f3(-rot)]]);
-          }
-          ex.textos.forEach(t => { const [tx, ty] = P(sx * t.x, t.y); TX(tx, ty, t.s * 0.72 * sc, t.txt, 'c', 'VALOR', aci(t.c || '#111111'), estilo(t.f, t.b), rot); });
-        }
-        if (conValor) {
-          const v = c.it.val.split('\n')[0], S = 104 * sc;
-          const circ = c.s.forma === 'circ', [tx, ty] = P(0, circ ? -104 * 0.05 : 0);
-          TX(tx, ty, Math.min(S * (circ ? 0.32 : 0.2), S * 1.3 / Math.max(2, ascii(v).length)), v, 'c', 'VALOR', c.s.forma.startsWith('rect') && c.s.forma !== 'rectama' && c.s.forma !== 'rectblanco' ? 255 : 250, undefined, rot);
-        }
-        if (c.it.est) TX(c.vx + c.vw + 0.4, c.vy + 1.2, 2.6, c.it.est, 'l', 'LETRAS', 1);
-        if (c.cap) { const ls = c.it.ley.split('\n').slice(0, 3); ls.forEach((l, k2) => TX(c.cap.x, mid + (k2 - (ls.length - 1) / 2) * c.cap.h * 1.25, c.cap.h, l, c.cap.al)); }
-      }));
+      [['LI', 1], ['I', 2], ['D', 3], ['LD', 4]].forEach(([k, col]) => layoutCelda(r[k], col, y).forEach(c => dibujar(c, mid)));
       if (r.obs.length) r.obs.join(' · ').match(/.{1,21}(\s|$)|.{1,21}/g).slice(0, 4).forEach((l, k, a) => TX(G.cols[5] + 1.5, mid + (k - (a.length - 1) / 2) * 3.4, 2.9, l.trim(), 'l', 'OBS'));
     });
     const rb = cajaRotulo(p, lam++);
@@ -212,8 +249,8 @@ window.exportarDXF = async function () {
     }
     b('0', 'ENDBLK', '8', '0');
   }
-  const layers = [['0', 7], ['MARCO', 8], ['GRILLA', 7], ['TEXTO', 7], ['KM', 7], ['LETRAS', 1], ['VALOR', 7], ['OBS', 7], ['SENALES', 7], ['ROTULO', 7], ['INF_FONDO', 7], ['INF_ELEMENTOS', 7], ['INF_TEXTO', 7]];
-  const H = ['0', 'SECTION', '2', 'HEADER', '9', '$ACADVER', '1', 'AC1009', '9', '$DWGCODEPAGE', '3', 'ANSI_1252', '9', '$INSBASE', '10', 0, '20', 0, '30', 0, '9', '$EXTMIN', '10', 0, '20', 0, '30', 0, '9', '$EXTMAX', '10', pages.length * 230, '20', G.H, '30', 0, '9', '$FILLMODE', '70', 1, '0', 'ENDSEC',
+  const layers = [['0', 7], ['MARCO', 8], ['GRILLA', 7], ['TEXTO', 7], ['KM', 7], ['LETRAS', 1], ['VALOR', 7], ['OBS', 7], ['SENALES', 7], ['ROTULO', 7], ['INF_FONDO', 7], ['INF_ELEMENTOS', 7], ['INF_TEXTO', 7], ['ETIQUETAS', 7], ['UBICACION', 1], ['RUTA_OSM', 8]];
+  const H = ['0', 'SECTION', '2', 'HEADER', '9', '$ACADVER', '1', 'AC1009', '9', '$DWGCODEPAGE', '3', 'ANSI_1252', '9', '$INSBASE', '10', 0, '20', 0, '30', 0, '9', '$EXTMIN', '10', f3(ext[0]), '20', f3(ext[1]), '30', 0, '9', '$EXTMAX', '10', f3(ext[2]), '20', f3(ext[3]), '30', 0, '9', '$FILLMODE', '70', 1, '0', 'ENDSEC',
     '0', 'SECTION', '2', 'TABLES',
     '0', 'TABLE', '2', 'LTYPE', '70', 1, '0', 'LTYPE', '2', 'CONTINUOUS', '70', 0, '3', 'Solid line', '72', 65, '73', 0, '40', 0, '0', 'ENDTAB',
     '0', 'TABLE', '2', 'LAYER', '70', layers.length, ...layers.flatMap(([n, c]) => ['0', 'LAYER', '2', n, '70', 0, '62', c, '6', 'CONTINUOUS']), '0', 'ENDTAB',
@@ -222,6 +259,6 @@ window.exportarDXF = async function () {
     '0', 'ENDSEC', '0', 'SECTION', '2', 'BLOCKS'];
   const all = [...H, ...BL, '0', 'ENDSEC', '0', 'SECTION', '2', 'ENTITIES', ...E, '0', 'ENDSEC', '0', 'EOF'].map(String).join('\r\n') + '\r\n';
   const bytes = new Uint8Array(all.length); for (let i = 0; i < all.length; i++) { const c = all.charCodeAt(i); bytes[i] = c < 256 ? c : 63; }
-  await entregar(new Blob([bytes], {type: 'application/dxf'}), nomArch(p, 'dxf'));
+  await entregar(new Blob([bytes], {type: 'application/dxf'}), nomArch(p, 'dxf').replace(/\.dxf$/, geo ? ' georreferenciado.dxf' : '.dxf'));
 };
 })();
