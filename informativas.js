@@ -79,7 +79,15 @@ function primsElemento(e, f, K) {
     P.push({t: 'line', x1: x - dx, y1: y - dy, x2: x + dx, y2: y + dy, stroke: e.c || tc, w: e.w * K});
     return P;
   }
-  if (e.t === 'circ') { P.push({t: 'circ', x: e.x * K, y: e.y * K, r: e.r * K, fill: e.c || '#ff7f00'}); return P; }
+  if (e.t === 'circ') {
+    P.push({t: 'circ', x: e.x * K, y: e.y * K, r: e.r * K, fill: e.c || '#ff7f00'});
+    if (e.franjas) {
+      // dos franjas blancas horizontales dentro de la rotonda
+      const r = e.r * K, cx = e.x * K, cy = e.y * K, banda = (y1, y2) => { const pts = [], n = 10; for (let i = 0; i <= n; i++) { const y = y1 + (y2 - y1) * i / n; pts.push([cx + Math.sqrt(Math.max(0, r * r - y * y)), cy + y]); } for (let i = n; i >= 0; i--) { const y = y1 + (y2 - y1) * i / n; pts.push([cx - Math.sqrt(Math.max(0, r * r - y * y)), cy + y]); } return pts; };
+      P.push({t: 'fp', rings: [banda(-r * 0.6, -r * 0.2)], fill: '#ffffff'}, {t: 'fp', rings: [banda(r * 0.2, r * 0.6)], fill: '#ffffff'});
+    }
+    return P;
+  }
   const L = LIB[e.cod]; if (!L) return P;
   const T = tf(e, K), k = (e.tam || 0.3) * K / 100;
   // elementos de "tinta" (pictogramas, flechas, ruteros): se pintan del color del texto según el fondo;
@@ -149,7 +157,7 @@ function html() {
         <span id="iOtra" style="display:none"><input type="number" id="iW" step="0.05" min="0.2" inputmode="decimal" aria-label="Ancho (m)"> x <input type="number" id="iH" step="0.05" min="0.2" inputmode="decimal" aria-label="Alto (m)"></span></div>
       <div class="iAdd">
         <button class="ghost" data-add="txt">+ Texto</button><button class="ghost" data-add="rutero">+ Rutero</button><button class="ghost" data-add="flecha">+ Flecha</button>
-        <button class="ghost" data-add="pic">+ Pictograma</button><button class="ghost" data-add="circ">+ Rotonda</button><button class="ghost" data-add="ln">+ Raya divisoria</button><button class="ghost" id="iTrazo" aria-pressed="false">✎ Trazo de movimiento</button>
+        <button class="ghost" data-add="pic">+ Pictograma</button><button class="ghost" data-add="circ">+ Rotonda</button><button class="ghost" data-add="ln">+ Raya divisoria</button><button class="ghost" id="iTrazo" aria-pressed="false">✎ Trazo de movimiento</button><label class="ghost" style="display:inline-flex;align-items:center;gap:6px"><input type="checkbox" id="iProl" checked> Trazo prolijo</label>
         <button class="ghost" id="iPlant">Plantillas…</button>
       </div>
       <div id="iProps"></div>
@@ -208,6 +216,7 @@ function props() {
     <div class="row"><span>Altura de letra</span><select id="pH">${ALTURAS.map(a => `<option value="${a}"${Math.abs(a - e.h) < 1e-4 ? ' selected' : ''}>${a.toFixed(3)} m</option>`).join('')}${ALTURAS.some(a => Math.abs(a - e.h) < 1e-4) ? '' : `<option value="${e.h}" selected>${(+e.h).toFixed(3)} m</option>`}</select></div>`;
   if (L && L.lbl) h += `<div class="row"><label for="pLbl">Número de ruta</label><input id="pLbl" type="text" inputmode="numeric" value="${e.lbl || ''}" style="width:90px"></div>`;
   if (L && L.tipo === 'pic') h += `<div class="row"><label><input type="checkbox" id="pCaja"${I.conCaja(e) ? ' checked' : ''}> Fondo blanco (dibujo negro)</label></div>`;
+  if (e.t === 'circ') h += `<div class="row"><label><input type="checkbox" id="pFranjas"${e.franjas ? ' checked' : ''}> Con franjas blancas</label></div>`;
   if (e.t === 'tr' || e.t === 'ln') h += `<div class="row"><span>Ancho</span><button class="ghost" data-p="w-">−</button><button class="ghost" data-p="w+">+</button>${e.t === 'tr' ? `<label><input type="checkbox" id="pPunta"${e.punta !== false ? ' checked' : ''}> Con punta de flecha</label>` : ''}</div>`;
   if (e.t !== 'circ' && e.t !== 'tr') h += `<div class="row"><button class="ghost" data-p="r-">⟲ 90°</button><button class="ghost" data-p="r+">⟳ 90°</button><input type="number" id="pRot" step="15" value="${e.rot || 0}" style="width:76px" aria-label="Ángulo"> °${e.t === 'g' ? `<button class="ghost" data-p="esp" aria-pressed="${!!e.esp}">⇋ Espejar</button>` : ''}</div>`;
   h += `<div class="row"><span>Tamaño</span><button class="ghost" data-p="s-">−</button><button class="ghost" data-p="s+">+</button><button class="ghost" data-p="cx">Centrar ↔</button><button class="ghost" data-p="cy">Centrar ↕</button></div>
@@ -217,6 +226,7 @@ function props() {
   const hh = $('#pH'); if (hh) hh.onchange = () => { guardarPaso(); e.h = +hh.value; dibujar(); };
   const lb = $('#pLbl'); if (lb) { lb.onfocus = guardarPaso; lb.oninput = () => { e.lbl = lb.value.trim(); dibujar(); }; }
   const cj = $('#pCaja'); if (cj) cj.onchange = () => { guardarPaso(); e.caja = cj.checked; dibujar(); };
+  const fr = $('#pFranjas'); if (fr) fr.onchange = () => { guardarPaso(); e.franjas = fr.checked; dibujar(); };
   const pu = $('#pPunta'); if (pu) pu.onchange = () => { guardarPaso(); e.punta = pu.checked; dibujar(); };
   const ro = $('#pRot'); if (ro) ro.oninput = () => { e.rot = (+ro.value || 0) % 360; dibujar(); };
 }
@@ -249,7 +259,7 @@ function agregar(tipo, cod) {
   if (tipo === 'txt') dis.el.push({t: 'txt', txt: 'Texto', x: 0, y: 0, h: d.h, rot: 0});
   if (tipo === 'rutero') dis.el.push({t: 'g', cod: 'RUTERO', x: 0, y: 0, tam: r3(d.h * 2.6), rot: 0, lbl: '1'});
   if (tipo === 'flecha') dis.el.push({t: 'g', cod: 'FLECHA', x: 0, y: 0, tam: r3(Math.min(f.w, f.h) * 0.6), rot: 0});
-  if (tipo === 'circ') dis.el.push({t: 'circ', x: 0, y: 0, r: r3(Math.min(f.w, f.h) * 0.09)});
+  if (tipo === 'circ') dis.el.push({t: 'circ', x: 0, y: 0, r: r3(Math.min(f.w, f.h) * 0.09), franjas: true});
   if (tipo === 'ln') { const dd = Math.max(0.012, 0.0165 * f.w); dis.el.push({t: 'ln', x: 0, y: 0, len: r3(f.w - 2 * dd), w: r3(Math.max(0.008, 0.011 * f.w) * 1.6), rot: 0}); }
   if (tipo === 'g') dis.el.push({t: 'g', cod, x: 0, y: 0, tam: d.tam, rot: 0});
   sel = dis.el.length - 1; modo = 'mover'; controles(); dibujar(); props();
@@ -307,11 +317,60 @@ function suavizar(pts, tol) {
   for (let n = 0; n < 3 && q.length > 2; n++) { const o = [q[0]]; for (let i = 0; i < q.length - 1; i++) { const [a, b] = [q[i], q[i + 1]]; o.push([a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25], [a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75]); } o.push(q[q.length - 1]); q = o; }
   return q.map(([x, y]) => [r3(x), r3(y)]);
 }
+// ---- trazos prolijos: el trazo a mano se convierte en un dibujo limpio ----
+const GR = Math.PI / 180;
+// ángulo "redondeado": a múltiplos de 45° si está cerca, si no a múltiplos de 15°
+function redondearAng(a) { const s45 = Math.round(a / (45 * GR)) * 45 * GR; if (Math.abs(a - s45) < 12 * GR) return s45; return Math.round(a / (15 * GR)) * 15 * GR; }
+// curva suave entre dos tramos (Bezier cuadrática con el vértice como control)
+function bez(p0, c, p1, n = 8) { const o = []; for (let i = 1; i < n; i++) { const t = i / n, u = 1 - t; o.push([u * u * p0[0] + 2 * u * t * c[0] + t * t * p1[0], u * u * p0[1] + 2 * u * t * c[1] + t * t * p1[1]]); } return o; }
+// rotonda: entra en línea recta hacia el centro, gira por el anillo en sentido antihorario (se circula por la derecha)
+// y sale en línea recta; las entradas y salidas se alinean a ángulos prolijos
+function trazoRotonda(pts, rot, w) {
+  const c = [rot.x, rot.y], ang = p => Math.atan2(p[1] - c[1], p[0] - c[0]), dist = p => Math.hypot(p[0] - c[0], p[1] - c[1]);
+  const a0 = redondearAng(ang(pts[0])), a1 = redondearAng(ang(pts[pts.length - 1]));
+  const R = rot.r + w * 1.25, f = Math.min(w * 1.6, R * 0.5);           // radio del anillo y del redondeo de las esquinas
+  const r0 = Math.max(dist(pts[0]), R + w * 3), r1 = Math.max(dist(pts[pts.length - 1]), R + w * 4);
+  let giro = ((a0 - a1) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI); if (giro < 5 * GR) giro = 2 * Math.PI;   // misma dirección: vuelta completa (retorno)
+  const P = (a, r) => [c[0] + Math.cos(a) * r, c[1] + Math.sin(a) * r];
+  const o = [P(a0, r0), P(a0, R + f)];
+  const da = f / R, ini = a0 - da, fin = a0 - giro + da;
+  o.push(...bez(P(a0, R + f), P(a0, R), P(ini, R)));
+  const n = Math.max(4, Math.ceil((ini - fin) / (6 * GR)));
+  for (let i = 0; i <= n; i++) o.push(P(ini + (fin - ini) * i / n, R));
+  const a1r = a0 - giro;
+  o.push(...bez(P(fin, R), P(a1r, R), P(a1r, R + f)), P(a1r, R + f), P(a1, r1));
+  return o.map(([x, y]) => [r3(x), r3(y)]);
+}
+// trazo común: se simplifica, los tramos se enderezan a ángulos prolijos y las esquinas se redondean
+function trazoProlijo(pts, w, m) {
+  const dp = (a, b) => { let mi = -1, md = 0; const [x1, y1] = pts[a], [x2, y2] = pts[b], L = Math.hypot(x2 - x1, y2 - y1) || 1e-9; for (let i = a + 1; i < b; i++) { const d = Math.abs((y2 - y1) * pts[i][0] - (x2 - x1) * pts[i][1] + x2 * y1 - y2 * x1) / L; if (d > md) { mi = i; md = d; } } return md > m * 0.04 ? [...dp(a, mi).slice(0, -1), ...dp(mi, b)] : [pts[a], pts[b]]; };
+  let q = dp(0, pts.length - 1);
+  // enderezar: cada tramo toma un ángulo prolijo conservando su largo, encadenados desde el primer punto
+  const o = [q[0]];
+  for (let i = 1; i < q.length; i++) { const [x0, y0] = o[i - 1], dx = q[i][0] - q[i - 1][0], dy = q[i][1] - q[i - 1][1], L = Math.hypot(dx, dy), a = redondearAng(Math.atan2(dy, dx)); o.push([x0 + Math.cos(a) * L, y0 + Math.sin(a) * L]); }
+  if (o.length < 3) return o.map(([x, y]) => [r3(x), r3(y)]);
+  const r = [o[0]];
+  for (let i = 1; i < o.length - 1; i++) {
+    const A = o[i - 1], B = o[i], C = o[i + 1], l1 = Math.hypot(B[0] - A[0], B[1] - A[1]), l2 = Math.hypot(C[0] - B[0], C[1] - B[1]), f = Math.min(w * 2.2, l1 * 0.45, l2 * 0.45);
+    const p0 = [B[0] - (B[0] - A[0]) / l1 * f, B[1] - (B[1] - A[1]) / l1 * f], p1 = [B[0] + (C[0] - B[0]) / l2 * f, B[1] + (C[1] - B[1]) / l2 * f];
+    r.push(p0, ...bez(p0, B, p1), p1);
+  }
+  r.push(o[o.length - 1]);
+  return r.map(([x, y]) => [r3(x), r3(y)]);
+}
+function prolijar(pts) {
+  const m = Math.max(dis.fondo.w, dis.fondo.h), w = r3(m * 0.045);
+  // si el trazo pasa cerca de una rotonda, se dibuja como movimiento en la rotonda
+  const rots = dis.el.filter(e => e.t === 'circ');
+  for (const ro of rots) { const cerca = Math.min(...pts.map(p => Math.hypot(p[0] - ro.x, p[1] - ro.y))); if (cerca < ro.r * 2.6 + w * 2) return {pts: trazoRotonda(pts, ro, w), w}; }
+  return {pts: trazoProlijo(pts, w, m), w};
+}
 function arriba() {
   if (!arr) return;
   if (arr.tipo === 'trazo') {
     const m = Math.max(dis.fondo.w, dis.fondo.h);
-    if (arr.pts.length > 1) { dis.el.push({t: 'tr', pts: suavizar(arr.pts, m * 0.012), w: r3(m * 0.045), punta: true}); sel = dis.el.length - 1; props(); }
+    const largo = arr.pts.reduce((s, p, i) => i ? s + Math.hypot(p[0] - arr.pts[i - 1][0], p[1] - arr.pts[i - 1][1]) : 0, 0);
+    if (arr.pts.length > 1 && largo > m * 0.05) { const pr = $('#iProl').checked ? prolijar(arr.pts) : {pts: suavizar(arr.pts, m * 0.012), w: r3(m * 0.045)}; dis.el.push({t: 'tr', pts: pr.pts, w: pr.w, punta: true}); sel = dis.el.length - 1; props(); }
     else deshacer.pop();
   } else if (arr.tipo === 'mover' && !arr.movio) deshacer.pop();
   arr = null; dibujar();
