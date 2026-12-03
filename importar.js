@@ -200,7 +200,7 @@ const medNorm = t => { const m = MEDIDA.exec(t); return m ? `${(+m[1].replace(',
 // diseño de informativa (editor de la app) a partir de textos: color, medida y renglones
 function disInf(color, med, lineas, extra = []) {
   const m = MEDIDA.exec(med || ''), w = m ? +m[1].replace(',', '.') : 1.8, h = m ? +m[2].replace(',', '.') : 0.9;
-  const ls = lineas.filter(Boolean), n = Math.max(1, ls.length), alto = Math.min(0.2, h * 0.7 / (n * 1.6));
+  const ls = lineas.filter(Boolean), n = Math.max(1, ls.length), alto = Math.min(0.125, h * 0.7 / (n * 1.6));   // letra de 12,5 cm como máximo
   const el = ls.map((t, i) => ({t: 'txt', txt: t, x: 0, y: +((i - (n - 1) / 2) * alto * 1.7).toFixed(3), h: +alto.toFixed(3)}));
   return {fondo: {color, forma: 'rect', w, h}, el: [...el, ...extra]};
 }
@@ -225,10 +225,7 @@ function senalDe(D, e) {
   if (/^VELETAS/.test(efU)) return de('VEL', {val: '4', ley: '4 Veletas\nAlcantarilla', est: at('CODIGO')});
   if (/CONFIRMACI/.test(efU)) {
     const dest = tx.filter(t => SIN(t.tag) === 'DESTINO').map(t => t.txt), km = tx.filter(t => SIN(t.tag) === 'KM').map(t => t.txt);
-    const filas = dest.map((d, i) => [d, km[i] || '']);
-    const n2 = Math.max(1, filas.length), alto = Math.min(0.2, 1.2 * 0.7 / (n2 * 1.6));
-    const el = []; filas.forEach(([d, k], i) => { const y = +((i - (n2 - 1) / 2) * alto * 1.7).toFixed(3); el.push({t: 'txt', txt: d, x: -0.35, y, h: +alto.toFixed(3)}); if (k) el.push({t: 'txt', txt: k, x: 0.95, y, h: +alto.toFixed(3)}); });
-    return de('INF', {lay: {dis: {fondo: {color: 'verde', forma: 'rect', w: 2.4, h: 1.2}, el}}, med: '2.40 x 1.20', est: retirar});
+    return de('INF', {lay: {dis: confirmacion(dest.map((d, i) => [d, km[i] || '']), RUTA_PROY)}, med: '2.40 x 1.20', est: retirar});
   }
   if (/LOCALIDAD/.test(efU)) {
     const r = at('R'), km = at('KM-000') || at('KM');
@@ -244,20 +241,49 @@ function senalDe(D, e) {
   }
   if (/^RUTA$/.test(efU)) return null;   // el rutero va dentro de la informativa de al lado
   const cod = elegir(ESTADOS[estado]) || BLOQUES[efU];
+  if (cod && SERVICIOS[cod]) return {...servicio(cod), est: retirar};
   if (cod) return de(cod, {est: retirar});
   return de(ef, {desconocida: ef + (st ? ' · ' + st.nom : '')});
+}
+// confirmación de destinos (verde 2.40 x 1.20), como la del catálogo: flecha y rutero a la izquierda
+// separados por una raya, y un renglón por destino con su distancia, con rayas entre renglones
+function confirmacion(filas, ruta) {
+  const w = 2.4, h = 1.2, n = Math.max(1, filas.length), xd = -0.72, alto = (h - 0.12) / n, letra = +Math.min(0.15, alto * 0.42).toFixed(3);
+  const el = [{t: 'ln', x: xd, y: 0, len: +(h - 0.12).toFixed(3), w: 0.04, rot: 90},
+    {t: 'g', cod: 'H17_00', x: -0.96, y: -0.26, tam: 0.34, rot: 0}];
+  if (ruta) el.push({t: 'g', cod: 'E17_00', x: -0.96, y: 0.28, tam: 0.3, lbl: String(ruta)});
+  const largo = Math.max(6, ...filas.map(f => String(f[0]).length));   // todos los renglones con la misma letra, que entre el más largo
+  filas.forEach(([d, k], i) => {
+    const y = +(-h / 2 + 0.06 + alto * (i + 0.5)).toFixed(3);
+    el.push({t: 'txt', txt: d, x: 0.02, y, h: Math.min(letra, +(1.3 / (largo * 0.85)).toFixed(3)), rot: 0});
+    if (k) el.push({t: 'txt', txt: k, x: 1.02, y, h: letra, rot: 0});
+    if (i) el.push({t: 'ln', x: +((xd + w / 2 - 0.05) / 2).toFixed(3), y: +(-h / 2 + 0.06 + alto * i).toFixed(3), len: +(w / 2 - 0.05 - xd).toFixed(3), w: 0.025, rot: 0});
+  });
+  return {fondo: {color: 'verde', forma: 'rect', w, h}, el};
+}
+let RUTA_PROY = '';
+// señales de servicios: el diseño del catálogo de informativas que pasó el usuario (inf.js)
+const SERVICIOS = {'I-24': 'Ejemplo 23', 'I-14': 'Ejemplo 30'};
+function servicio(cod) {
+  const p = (window.INF_PLANTILLAS || []).find(x => x.nom === SERVICIOS[cod]);
+  return p ? {cod: 'INF', lay: {dis: JSON.parse(JSON.stringify({fondo: p.fondo, el: p.el}))}, med: ''} : {cod};   // las de servicios no llevan medida en OBS.
 }
 // "A 500m PUENTE ANGOSTO" -> "A 500m\nPUENTE ANGOSTO"
 function partir(t) {
   t = String(t || '').replace(/\s+/g, ' ').trim();
-  const m = /^(A\s*\d+[.,]?\d*\s*k?m)\s+(.*)$/i.exec(t);
-  return m ? m[1] + '\n' + m[2] : t;
+  const m = /^(A\s*\d+[.,]?\d*\s*k?m)\s+(.*)$/i.exec(t), ls = m ? [m[1]] : [], resto = (m ? m[2] : t).split(' ');
+  // renglones cortos y parejos, como se rotulan las pantallas (no más de ~10 letras)
+  let cur = '';
+  for (const w of resto) { if (cur && (cur + ' ' + w).length > 8) { ls.push(cur); cur = w; } else cur = cur ? cur + ' ' + w : w; }
+  if (cur) ls.push(cur);
+  return ls.join('\n');
 }
 
 /* ---------------- la planilla ---------------- */
 const KM = /^\s*(\d{1,3})\s*[.,+]\s*(\d{1,4})\s*$/, PK = /^\s*PK\s*(\d{1,3})\s*$/i;
 const COLS = [0, 24, 41.5, 87.5, 133.5, 151, 190];   // como la planilla DNV (mm)
 function leer(txt, nombreArchivo) {
+  RUTA_PROY = (/^\s*(\d{1,3})\s*[-_ ]/.exec(nombreArchivo || '') || [])[1] || '';
   const D = leerDXF(txt);
   const ents = D.ents;
   // textos sueltos del espacio modelo
@@ -310,11 +336,16 @@ function leer(txt, nombreArchivo) {
     if (f.it.some(i => i.caja && cx > i.caja[0] && cx < i.caja[2] && cy > i.caja[1] && cy < i.caja[3])) continue;   // es parte de una señal
     const dentro = textos.filter(t => t.x >= r.c[0] - 1 && t.x <= r.c[2] + 1 && t.y >= r.c[1] - 1 && t.y <= r.c[3] + 1 && !KM.test(t.t));
     dentro.forEach(t => { t.usado = true; });
-    const ls = dentro.sort((a, b) => b.y - a.y).flatMap(t => t.t.split('\n'));
+    const bh = r.c[3] - r.c[1], cyR = (r.c[1] + r.c[3]) / 2;
+    const rel = dentro.sort((a, b) => b.y - a.y).flatMap(t => {
+      const ls2 = t.t.split('\n'), pc = puntos(t.e), ym = pc.length ? (pc[0][1] + pc[1][1]) / 2 : t.y;
+      return ls2.map((l, i) => ({txt: l, fh: t.h / bh, fy: (cyR - ym) / bh + (i - (ls2.length - 1) / 2) * t.h * 1.6 / bh}));
+    });
+    const ls = rel.map(x => x.txt);
     const wh = [(r.c[2] - r.c[0]) / s, (r.c[3] - r.c[1]) / s];
     // azul vertical sin texto: es una señal de servicios (parada de ómnibus, la más común)
-    if (!ls.length && r.col === 'azul' && wh[1] > wh[0] * 1.2) { f.it.push({cod: 'I-24', lado: LADO[col], cx, caja: r.c}); continue; }
-    f.it.push({cod: 'INF', lay: {dis: disInf(r.col, '', ls)}, lado: LADO[col], cx, caja: r.c, _inf: true, _wh: wh});
+    if (!ls.length && r.col === 'azul' && wh[1] > wh[0] * 1.2) { f.it.push({...servicio('I-24'), lado: LADO[col], cx, caja: r.c}); continue; }
+    f.it.push({cod: 'INF', lay: {dis: disInf(r.col, '', [])}, lado: LADO[col], cx, caja: r.c, _inf: true, _wh: wh, _rel: rel});
   }
   // textos de la fila: OBS. (medidas y observaciones), letras sueltas y leyendas junto a las señales
   for (const t of textos) {
@@ -341,6 +372,8 @@ function leer(txt, nombreArchivo) {
       if (sn.cod === 'INF' && sn.lay && sn.lay.dis) {
         const mm = MEDIDA.exec(med); if (mm) { sn.lay.dis.fondo.w = +mm[1].replace(',', '.'); sn.lay.dis.fondo.h = +mm[2].replace(',', '.'); }
         else if (sn._wh) { const [w, h] = sn._wh, k2 = w / h; sn.lay.dis.fondo.h = +(sn.lay.dis.fondo.w / k2).toFixed(2); }
+        // textos con su altura y lugar reales, en metros de la señal
+        if (sn._rel) { const H = sn.lay.dis.fondo.h; sn.lay.dis.el.unshift(...sn._rel.map(x => ({t: 'txt', txt: x.txt, x: 0, y: +(x.fy * H).toFixed(3), h: +Math.max(0.05, x.fh * H * 0.85).toFixed(3)}))); }
       }
       const letra = (f.letras || []).sort((a, b) => Math.abs(a.x - sn.cx) - Math.abs(b.x - sn.cx))[0];
       items.push({id: 'i' + t0.toString(36) + (ord++), t: t0 + ord, prog, lado: sn.lado, cod: sn.cod, val: sn.val || '', pic: sn.pic || null, ley: sn.ley || '', est: sn.est || (letra ? letra.l : ''),
