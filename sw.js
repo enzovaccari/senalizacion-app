@@ -1,4 +1,4 @@
-const V = 'senal-v49';
+const V = 'senal-v50';
 const FILES = ['./', 'index.html', 'app.js', 'catalogo.js', 'dnv.js', 'dibujos.js', 'dxf.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js', 'earcut.js', 'DNV.ttf', 'inf.js', 'informativas.js', 'mapa.js', 'geo.js', 'importar.js', 'escudo.js', 'ejes/cajas.json', 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js', 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css'];
 self.addEventListener('install', e => e.waitUntil(caches.open(V).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 const MAPAS = 'senal-mapas', EJES = 'senal-ejes';   // ejes de las rutas: se guardan aparte para tenerlos sin internet aunque se actualice la app

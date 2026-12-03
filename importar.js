@@ -241,7 +241,7 @@ function senalDe(D, e) {
   }
   if (/^RUTA$/.test(efU)) return null;   // el rutero va dentro de la informativa de al lado
   const cod = elegir(ESTADOS[estado]) || BLOQUES[efU];
-  if (cod && SERVICIOS[cod]) return {...servicio(cod), est: retirar};
+  if (cod && SERVICIOS[cod]) return {...servicio(cod), est: retirar, ley: /TECHO/.test(estado) ? 'TECHO' : ''};   // parada de techo: chapa 0.50 x 0.30 en la garita
   if (cod) return de(cod, {est: retirar});
   return de(ef, {desconocida: ef + (st ? ' · ' + st.nom : '')});
 }
@@ -356,7 +356,8 @@ function leer(txt, nombreArchivo) {
     // leyenda dentro de la columna: va a la señal más cercana de esa columna
     const cerca = f.it.filter(i => i.lado === LADO[col]).sort((a, b) => Math.abs(a.cx - t.x) - Math.abs(b.cx - t.x))[0];
     if (cerca && cerca._inf && cerca.lay) cerca.lay.dis.el.push(...disInf('azul', '', [t.t]).el);
-    else if (cerca && !cerca.ley) cerca.ley = t.t; else if (cerca) cerca.ley += '\n' + t.t;
+    const lt = /^techo$/i.test(t.t.trim()) ? 'TECHO' : t.t;
+    if (cerca && !cerca.ley) cerca.ley = lt; else if (cerca && cerca.ley !== lt) cerca.ley += '\n' + lt;
   }
   // a registros de la app
   const items = []; let ord = 0; const t0 = Date.now();

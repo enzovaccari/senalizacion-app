@@ -649,7 +649,7 @@ $('#xCsv').onclick = async () => {
 };
 /* ---------- mapa: KMZ para Google Earth / My Maps ---------- */
 // rótulo en los mapas: Km, letra y, si la señal lleva medidas en OBS., las medidas
-const rotuloMapa = it => (it.cod === 'PK' ? 'PK ' + it.val : it.prog) + (it.est ? ' ' + it.est : '') + (it.med && medEnObs(sen(it.cod)) ? ' · ' + it.med : '');
+const rotuloMapa = it => (it.cod === 'PK' ? 'PK ' + it.val : it.prog) + (it.est ? ' ' + it.est : '') + (it.med && medEnObs(sen(it.cod)) ? ' · ' + it.med : '') + (/techo/i.test(it.ley || '') ? ' · TECHO' : '');   // parada de techo (chapa 0.50 x 0.30 en la garita)
 // zip sin comprimir (alcanza para un KMZ: KML + íconos PNG)
 const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
 const crc32 = b => { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
