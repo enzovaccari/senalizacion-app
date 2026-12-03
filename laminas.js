@@ -316,7 +316,7 @@ function props() {
     paso();
     let v = t.type === 'checkbox' ? t.checked : t.type === 'number' ? +t.value : t.value;
     if (k === 'n') v = +v; if (k === 'pic' && !v) v = null;
-    e[k] = v;
+    e[k] = v; if (k === 'prog') e.kmAuto = false;
     if (k === 'cod' && v === 'INF' && !e.lay) { e.lay = {dis: window.INF.nuevo('azul', 1.8, 0.9)}; }
     dibujar(); if (ev.type === 'change' && (k === 'cod' || t.tagName === 'SELECT')) props();
   };

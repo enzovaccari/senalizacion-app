@@ -147,8 +147,8 @@ function renderTabla() {
   // la lámina se desglosa en la planilla: una fila por Km con sus señales (en el PDF y el CAD sale como lámina en planta)
   const filaLam = l => {
     const ss = l.el.filter(e => e.t === 'sen' && !e.demarcacion), grupos = new Map();   // la demarcación sobre el pavimento no va en la planilla
-    ss.forEach(e => { const k = e.prog || '—'; if (!grupos.has(k)) grupos.set(k, {prog: k, LI: [], I: [], D: [], LD: [], obs: []}); const g = grupos.get(k), ld = e.lado || 'D'; (g[ld] || g.D).push({it: e, mir: ld === 'D' || ld === 'LD'}); if (e.med) g.obs.push(e.med); if (e.ley) g.obs.push(e.ley.replace(/\n/g, ' ')); });
-    const gs = [...grupos.values()].sort((x, y) => (progNum(x.prog) || 1e12) - (progNum(y.prog) || 1e12));
+    ss.forEach(e => { const k = e.prog ? (e.kmAuto && !e.lat ? '≈ ' : '') + e.prog : '—'; if (!grupos.has(k)) grupos.set(k, {prog: k, LI: [], I: [], D: [], LD: [], obs: []}); const g = grupos.get(k), ld = e.lado || 'D'; (g[ld] || g.D).push({it: e, mir: ld === 'D' || ld === 'LD'}); if (e.med) g.obs.push(e.med); if (e.ley) g.obs.push(e.ley.replace(/\n/g, ' ')); });
+    const gs = [...grupos.values()].sort((x, y) => (progNum(x.prog.replace('≈ ', '')) || 1e12) - (progNum(y.prog.replace('≈ ', '')) || 1e12));
     const celda = arr => `<div class="cell">${arr.map(({it, mir}) => { const s = sen(it.cod); return `<span class="sg" data-lam="${esc(l.id)}" title="${esc(it.cod + ' ' + s.nom)}">${svgSen(s, it.val, 44, espejo(mir, s, it), picDe(it), it.lay, it.rot)}${it.est ? `<span class="lt">${esc(it.est)}</span>` : ''}</span>`; }).join('')}</div>`;
     return `<tr class="lamrow"><td colspan="6"><button class="lamb" data-lam="${esc(l.id)}"><span class="lamth">${window.LAM.svg(l, {rotulo: false})}</span><span><b>📐 Lámina en planta: ${esc(l.nombre)}</b><small>${ss.length} señales · en el PDF y el CAD va como lámina · tocá para verla y editarla</small></span></button></td></tr>`
       + gs.map(g => `<tr class="lamsen"><td class="km">${esc(g.prog)}</td><td class="c">${celda(g.LI)}</td><td class="izq">${celda(g.I)}</td><td>${celda(g.D)}</td><td class="c">${celda(g.LD)}</td><td class="meta">${esc(g.obs.join(' · '))}</td></tr>`).join('');
@@ -247,6 +247,7 @@ async function kmDe(lat, lon) {
 async function actualizarKm(it) {
   if (!it.kmAuto || it.lat == null) return false;
   const r = await kmDe(+it.lat, +it.lon); if (!r) return false;
+  if (it._lam && r.lado) it.lado = r.lado;   // señal de lámina movida en el mapa: también toma el lado
   const t = window.GEO.texto(r.km); if (t === it.prog) return false;
   it.prog = t; save(); renderTabla(); if (F.edit === it.id) $('#inProg').value = t; return t;
 }
@@ -708,7 +709,10 @@ async function icono(it) {
 // señales del proyecto + las de las láminas en planta que tienen Km (van al mapa y a los exportes georreferenciados)
 function todasSenales(p) {
   const out = p.items.slice();
-  for (const l of p.laminas || []) l.el.forEach((e, i) => { if (e.t === 'sen' && e.prog && !e.demarcacion) { if (!e.id) e.id = l.id + '_' + i + '_' + Math.random().toString(36).slice(2, 6); e._lam = l.id; if (!e.lado) e.lado = 'D'; out.push(e); } });
+  for (const l of p.laminas || []) l.el.forEach((e, i) => {
+    // sin progresiva propia: arranca en el Km de la lámina (aproximado); al moverla en el mapa toma la suya
+    if (e.t === 'sen' && !e.prog && !e.demarcacion && (l.km || l.tras)) { e.prog = l.km || l.tras; e.kmAuto = true; }
+    if (e.t === 'sen' && e.prog && !e.demarcacion) { if (!e.id) e.id = l.id + '_' + i + '_' + Math.random().toString(36).slice(2, 6); e._lam = l.id; if (!e.lado) e.lado = 'D'; out.push(e); } });
   return out;
 }
 const conGps = p => todasSenales(p).filter(i => i.lat != null && i.lat !== '' && !isNaN(+i.lat) && !isNaN(+i.lon));

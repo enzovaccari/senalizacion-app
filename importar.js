@@ -600,6 +600,14 @@ function laminas(D, ents, x0, s, filas, rowH, sinPlanilla = false) {
       if (c && c.d < 30) x.prog = c.t.txt.trim().replace(',', '.'); else if (c2 && c2.d < 40) x.prog = c2.t.txt.trim().replace(',', '.');
       x.lado = x.x < ejeX ? 'I' : 'D';
     });
+    // señales sin progresiva escrita (ubicadas solo en planta): Km estimado por su altura en la lámina,
+    // a partir de las que sí la tienen; queda como automático, así al moverla en el mapa se recalcula
+    const conKm = el.filter(x => x.t === 'sen' && x.prog && !x.demarcacion).map(x => [x.y, +x.prog.replace(/^(\d+)\.(\d{3})$/, (m, a, b) => a * 1000 + +b)]).filter(p => isFinite(p[1]));
+    if (conKm.length >= 2) {
+      const n = conKm.length, my = conKm.reduce((a, p) => a + p[0], 0) / n, mk = conKm.reduce((a, p) => a + p[1], 0) / n;
+      const sxx = conKm.reduce((a, p) => a + (p[0] - my) ** 2, 0), sxy = conKm.reduce((a, p) => a + (p[0] - my) * (p[1] - mk), 0), b = sxx ? sxy / sxx : 0;
+      el.filter(x => x.t === 'sen' && !x.prog && !x.demarcacion).forEach(x => { const m = Math.max(0, Math.round(mk + b * (x.y - my))); x.prog = Math.floor(m / 1000) + '.' + String(m % 1000).padStart(3, '0'); x.kmAuto = true; });
+    }
     // medidas escritas junto a las señales (ej. "2.40 x1.20"): cada una va a la señal más cercana
     const senL = el.filter(x => x.t === 'sen' && /^(INF|E-|R-00|I-)/.test(x.cod));   // solo las pantallas llevan medida
     el.filter(x => x.t === 'txt' && MEDIDA.test(x.txt)).forEach(t => {
