@@ -586,7 +586,14 @@ function laminas(D, ents, x0, s, filas, rowH, sinPlanilla = false) {
     const kmTx = el.filter(x => x.t === 'txt' && /^\s*\d{1,3}[.,]\d{3}\s*$/.test(x.txt));
     const verticales = el.filter(x => x.t === 'lin' && x.pts.length >= 2 && Math.abs(x.pts[0][0] - x.pts[x.pts.length - 1][0]) < 3 && Math.abs(x.pts[0][1] - x.pts[x.pts.length - 1][1]) > 120);
     const ejeX = verticales.length ? verticales.reduce((a, x) => a + x.pts[0][0], 0) / verticales.length : 105;
+    // calzada: rellenos grises grandes, o la franja entre las líneas largas de borde alrededor del eje
+    const gris = c => { const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(c || ''); if (!m) return false; const r = parseInt(m[1], 16), g = parseInt(m[2], 16), b = parseInt(m[3], 16); return Math.abs(r - g) < 20 && Math.abs(g - b) < 20 && r > 90 && r < 200; };
+    const calzadas = el.filter(x => x.t === 'pol' && gris(x.c)).filter(x => { const ps = x.rings.flat(), ys = ps.map(p => p[1]); return Math.max(...ys) - Math.min(...ys) > 40; });
+    const bordes = verticales.map(x => x.pts[0][0]).filter(v => Math.abs(v - ejeX) < 25), bx0 = bordes.length > 1 ? Math.min(...bordes) : null, bx1 = bordes.length > 1 ? Math.max(...bordes) : null;
+    const dentro = ([x, y], r) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const [xi, yi] = r[i], [xj, yj] = r[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; };
     el.filter(x => x.t === 'sen').forEach(x => {
+      // sobre la calzada: es demarcación (pintada en el pavimento), no una señal vertical de la planilla
+      if (calzadas.some(p => p.rings.some(r => dentro([x.x, x.y], r))) || (bx0 != null && x.x > bx0 && x.x < bx1)) x.demarcacion = true;
       // el número suele estar al costado, a la misma altura; si no, el más cercano
       const c = kmTx.map(t => ({t, d: Math.hypot(t.x - x.x, (t.y - x.y) * 3)})).sort((a, b) => a.d - b.d)[0];
       const c2 = kmTx.map(t => ({t, d: Math.hypot(t.x - x.x, t.y - x.y)})).sort((a, b) => a.d - b.d)[0];
