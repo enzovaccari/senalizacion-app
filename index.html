@@ -263,12 +263,14 @@ dialog::backdrop{background:#0008}
   <div class="mh"><h3 id="pTit">Proyecto</h3><button class="ghost" data-close>Cerrar</button></div>
   <div class="mb">
     <div class="two">
-      <div><label class="l" for="pNom">Nombre corto (para la lista)</label><input type="text" id="pNom" placeholder="ej. R19 0-26 A"></div>
+      <div><label class="l" for="pNom">Nombre corto (para la lista)</label><input type="text" id="pNom" placeholder="ej. 19-0K000-26K000-2025-A"></div>
       <div><label class="l" for="pRuta">Ruta</label><input type="text" id="pRuta" placeholder="ej. 8"></div>
       <div><label class="l" for="pTramo">Sufijo / sentido (ej. A)</label><input type="text" id="pTramo"></div>
       <div><label class="l" for="pFecha">Fecha</label><input type="date" id="pFecha"></div>
       <div><label class="l" for="pIni">Desde (ej. 0k000)</label><input type="text" id="pIni" placeholder="0k000"></div>
       <div><label class="l" for="pFin">Hasta (ej. 26k000)</label><input type="text" id="pFin" placeholder="26k000"></div>
+      <div><label class="l" for="pVer">Versión</label><input type="text" id="pVer" placeholder="A" maxlength="2" style="text-transform:uppercase"></div>
+      <div style="align-self:end"><button class="ghost" id="pVerN" type="button">Nueva versión (copia)</button></div>
     </div>
     <label class="l" for="pEq">Equipo / relevado por</label><input type="text" id="pEq">
 
@@ -283,7 +285,7 @@ dialog::backdrop{background:#0008}
       <div><input type="text" id="pLic" placeholder="Lic/OT"></div>
       <div><input type="number" id="pLam" placeholder="Primera lámina (ej. 1)" min="0"></div>
     </div>
-    <div class="hint">El título de las láminas se arma solo: "Ruta 19 - 0k000 - 26k000 A". Si ya hay una lámina en planta (la 00), dejá la primera en 1.</div>
+    <div class="hint">Los archivos exportados se llaman con la nomenclatura: Ruta-Inicio-Final-Año-Versión (ej. 19-0K000-26K000-2025-A). Si escribís el nombre así, los datos se completan solos. El título de las láminas se arma solo: "Ruta 19 - 0k000 - 26k000 A". Si ya hay una lámina en planta (la 00), dejá la primera en 1.</div>
     <button class="big" id="pOk">Guardar proyecto</button>
     <div class="row" style="margin-top:16px;flex-wrap:wrap">
       <button class="ghost" id="pNuevo">+ Nuevo proyecto</button>

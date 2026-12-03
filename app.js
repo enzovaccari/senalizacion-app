@@ -53,6 +53,21 @@ function progAdd(t, d) {
   const v = Math.max(0, (isNaN(n) ? 0 : n) + d);
   return Math.floor(v / 1000) + '.' + String(v % 1000).padStart(3, '0');
 }
+// Nomenclatura de los proyectos: Nº Ruta - inicio (xxxKyyy) - final (wwwKzzz) - Año - Versión (A, B, C…)
+const kDNV = t => { const n = progNum(t); return isNaN(n) ? '' : Math.floor(n / 1000) + 'K' + String(n % 1000).padStart(3, '0'); };
+function nombreDNV(p) {
+  const r = String(p.ruta || '').trim(), d = kDNV(p.desde), h = kDNV(p.hasta);
+  if (!r || !d || !h) return '';
+  return [r, d, h, String(p.fecha || '').slice(0, 4) || new Date().getFullYear(), (p.ver || 'A').toUpperCase()].join('-');
+}
+// "19-120K500-145K300-2025-A ..." -> {ruta, desde, hasta, anio, ver}; null si no sigue la nomenclatura
+function leerNombre(s) {
+  const m = String(s || '').match(/(\d+[A-Za-z]?)\s*-\s*(\d+)\s*[Kk]\s*(\d{1,3})\s*-\s*(\d+)\s*[Kk]\s*(\d{1,3})\s*-\s*((?:19|20)\d\d)\s*-\s*([A-Za-z]{1,2})(?![A-Za-z])/);
+  if (!m) return null;
+  const k = (a, b) => a + '.' + b.padStart(3, '0');
+  return {ruta: m[1], desde: k(m[2], m[3]), hasta: k(m[4], m[5]), anio: m[6], ver: m[7].toUpperCase()};
+}
+const sigVer = v => { v = (v || 'A').toUpperCase(); return v === 'Z' ? 'AA' : v.slice(0, -1) + String.fromCharCode(v.slice(-1).charCodeAt(0) + 1); };
 const itemNum = it => it.cod === 'PK' ? (it.prog ? progNum(it.prog) : (+it.val || 0) * 1000) - 0.5 : progNum(it.prog);
 
 /* ---------- dibujo de señales: ver dibujos.js ---------- */
@@ -67,7 +82,7 @@ const TEXTO_FIJO = new Set(['E-DE', 'PK', 'VEL', 'R-1', 'R-2', 'INF']);
 const puedeEspejar = (s, pic) => s.pl ? !!pic : !(s.var === 'num' || TEXTO_FIJO.has(s.cod) || window.DIBUJO.prims(s, '', false).some(p => p.t === 'text'));
 const proy = () => DB.proyectos.find(p => p.id === DB.actual);
 function nuevoProyecto() {
-  const p = {id: uid(), nombre: 'Proyecto nuevo', ruta: '', tramo: '', desde: '', hasta: '', fecha: new Date().toISOString().slice(0, 10), equipo: '', proy: '', proyF: '', sup: '', supF: '', eje: '', ejeF: '', lic: '', lam: 1, items: []};
+  const p = {id: uid(), nombre: 'Proyecto nuevo', ruta: '', tramo: '', desde: '', hasta: '', fecha: new Date().toISOString().slice(0, 10), equipo: '', proy: '', proyF: '', sup: '', supF: '', eje: '', ejeF: '', lic: '', lam: 1, ver: 'A', items: []};
   DB.proyectos.push(p); DB.actual = p.id; save(); return p;
 }
 if (!proy()) { if (DB.proyectos[0]) DB.actual = DB.proyectos[0].id; else nuevoProyecto(); }
@@ -420,10 +435,26 @@ $('#cOk').onclick = () => {
 document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => b.closest('dialog').close());
 
 /* ---------- proyecto ---------- */
-const PF = {pNom: 'nombre', pRuta: 'ruta', pTramo: 'tramo', pFecha: 'fecha', pIni: 'desde', pFin: 'hasta', pEq: 'equipo', pProy: 'proy', pProyF: 'proyF', pSup: 'sup', pSupF: 'supF', pEje: 'eje', pEjeF: 'ejeF', pLic: 'lic', pLam: 'lam'};
+const PF = {pNom: 'nombre', pRuta: 'ruta', pTramo: 'tramo', pFecha: 'fecha', pIni: 'desde', pFin: 'hasta', pEq: 'equipo', pProy: 'proy', pProyF: 'proyF', pSup: 'sup', pSupF: 'supF', pEje: 'eje', pEjeF: 'ejeF', pLic: 'lic', pLam: 'lam', pVer: 'ver'};
 function abrirProy() { const p = proy(); for (const [id, k] of Object.entries(PF)) $('#' + id).value = p[k] ?? ''; $('#dProy').showModal(); }
 $('#btnProy').onclick = abrirProy;
-$('#pOk').onclick = () => { const p = proy(); for (const [id, k] of Object.entries(PF)) p[k] = $('#' + id).value.trim(); p.nombre = p.nombre || titulo(p); save(); renderProys(); renderTabla(); $('#dProy').close(); toast('Proyecto guardado'); };
+$('#pOk').onclick = () => { const p = proy(); for (const [id, k] of Object.entries(PF)) p[k] = $('#' + id).value.trim(); p.ver = (p.ver || 'A').toUpperCase(); p.nombre = p.nombre || nombreDNV(p) || titulo(p); save(); renderProys(); renderTabla(); $('#dProy').close(); toast('Proyecto guardado'); };
+// escribir el nombre con la nomenclatura completa los datos solos
+$('#pNom').addEventListener('change', e => {
+  const n = leerNombre(e.target.value); if (!n) return;
+  $('#pRuta').value = n.ruta; $('#pIni').value = n.desde.replace('.', 'k'); $('#pFin').value = n.hasta.replace('.', 'k'); $('#pVer').value = n.ver;
+  if (!String($('#pFecha').value).startsWith(n.anio)) $('#pFecha').value = n.anio + String($('#pFecha').value || '-01-01').slice(4);
+  toast(`Ruta ${n.ruta}, Km ${n.desde} a ${n.hasta}, ${n.anio}, versión ${n.ver}`);
+});
+// nueva versión: copia el proyecto (con sus fotos) y pasa a la letra siguiente
+$('#pVerN').onclick = async () => {
+  const p = proy(), v = sigVer(p.ver);
+  if (!(await confirmar(`Se hace una copia del proyecto como versión ${v}. La versión ${(p.ver || 'A').toUpperCase()} queda como está.`, 'Crear versión ' + v))) return;
+  const c = JSON.parse(JSON.stringify(p)); c.id = uid(); c.ver = v;
+  const viejo = nombreDNV(p); c.nombre = (viejo && p.nombre === viejo) || !p.nombre ? nombreDNV(c) : p.nombre.replace(/\s*\(v\. ?[A-Z]+\)$/, '') + ' (v. ' + v + ')';
+  for (const it of c.items) if (it.fotos && it.fotos.length) it.fotos = await Promise.all(it.fotos.map(async id => { const d = await fotoGet(id), n = uid(); if (d) await fotoPut(n, d); return n; }));
+  DB.proyectos.push(c); DB.actual = c.id; save(); renderProys(); limpiar(false); abrirProy(); toast('Ahora estás en la versión ' + v);
+};
 $('#pNuevo').onclick = () => { nuevoProyecto(); renderProys(); limpiar(false); abrirProy(); };
 $('#pDel').onclick = async () => {
   const p = proy();
@@ -447,7 +478,7 @@ $('#pImpF').onchange = async e => {
 };
 
 /* ---------- exportar ---------- */
-const nomArch = (p, ext) => (titulo(p).replace(/[^\w\-. ]+/g, '').replace(/\s+/g, ' ').trim() || 'relevamiento') + '.' + ext;
+const nomArch = (p, ext) => ((nombreDNV(p) || titulo(p)).replace(/[^\w\-. ]+/g, '').replace(/\s+/g, ' ').trim() || 'relevamiento') + '.' + ext;
 async function entregar(blob, nombre) {
   const file = new File([blob], nombre, {type: blob.type});
   if (navigator.canShare && navigator.canShare({files: [file]}) && matchMedia('(pointer:coarse)').matches) {
@@ -692,5 +723,5 @@ function celdaSuelta(it, S) {
   const k = S / Math.max(b.w, b.h), vw = b.w * k, vh = b.h * k, vx = -vw / 2, vy = -vh / 2;
   return {s, it, m, rot, k, cx: vx - b.x0 * k, cy: vy - b.y0 * k, vx, vy, vw, vh, cap: null, pic};
 }
-window.APP = {proy, paginar, layoutCelda, cajaRotulo, G, HEADS, nomArch, entregar, celdaSuelta, rotuloMapa, sen, LADOS, toast};
+window.APP = {leerNombre, nombreDNV, proy, paginar, layoutCelda, cajaRotulo, G, HEADS, nomArch, entregar, celdaSuelta, rotuloMapa, sen, LADOS, toast};
 }
