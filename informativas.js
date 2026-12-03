@@ -163,7 +163,7 @@ function html() {
         <span id="iOtra" style="display:none"><input type="number" id="iW" step="0.05" min="0.2" inputmode="decimal" aria-label="Ancho (m)"> x <input type="number" id="iH" step="0.05" min="0.2" inputmode="decimal" aria-label="Alto (m)"></span></div>
       <div class="iAdd">
         <button class="ghost" data-add="txt">+ Texto</button><button class="ghost" data-add="rutero">+ Rutero</button><button class="ghost" data-add="flecha">+ Flecha</button>
-        <button class="ghost" data-add="pic">+ Pictograma</button><button class="ghost" data-add="circ">+ Rotonda</button><button class="ghost" data-add="ln">+ Raya divisoria</button><button class="ghost" id="iTrazo" aria-pressed="false">✎ Trazo de movimiento</button><label class="ghost" style="display:inline-flex;align-items:center;gap:6px"><input type="checkbox" id="iProl" checked> Trazo prolijo</label>
+        <button class="ghost" data-add="pic">+ Pictograma</button><button class="ghost" data-add="circ">+ Rotonda</button><button class="ghost" data-add="circF">+ Rotonda con franjas</button><button class="ghost" data-add="ln">+ Raya divisoria</button><button class="ghost" id="iTrazo" aria-pressed="false">✎ Trazo de movimiento</button><label class="ghost" style="display:inline-flex;align-items:center;gap:6px"><input type="checkbox" id="iProl" checked> Trazo prolijo</label>
         <button class="ghost" id="iPlant">Plantillas…</button>
       </div>
       <div id="iProps"></div>
@@ -266,7 +266,8 @@ function agregar(tipo, cod) {
   if (tipo === 'txt') dis.el.push({t: 'txt', txt: 'Texto', x: 0, y: 0, h: d.h, rot: 0});
   if (tipo === 'rutero') dis.el.push({t: 'g', cod: 'RUTERO', x: 0, y: 0, tam: r3(d.h * 2.6), rot: 0, lbl: '1'});
   if (tipo === 'flecha') dis.el.push({t: 'g', cod: 'FLECHA', x: 0, y: 0, tam: r3(Math.min(f.w, f.h) * 0.6), rot: 0});
-  if (tipo === 'circ') dis.el.push({t: 'circ', x: 0, y: 0, r: r3(Math.min(f.w, f.h) * 0.09), franjas: true});
+  if (tipo === 'circ') dis.el.push({t: 'circ', x: 0, y: 0, r: r3(Math.min(f.w, f.h) * 0.09), franjas: false});
+  if (tipo === 'circF') dis.el.push({t: 'circ', x: 0, y: 0, r: r3(Math.min(f.w, f.h) * 0.09), franjas: true});
   if (tipo === 'ln') { const dd = Math.max(0.012, 0.0165 * f.w); dis.el.push({t: 'ln', x: 0, y: 0, len: r3(f.w - 2 * dd), w: r3(Math.max(0.008, 0.011 * f.w) * 1.6), rot: 0}); }
   if (tipo === 'g') dis.el.push({t: 'g', cod, x: 0, y: 0, tam: d.tam, rot: 0});
   sel = dis.el.length - 1; modo = 'mover'; controles(); dibujar(); props();
@@ -392,7 +393,7 @@ function arriba() {
     const largo = arr.pts.reduce((s, p, i) => i ? s + Math.hypot(p[0] - arr.pts[i - 1][0], p[1] - arr.pts[i - 1][1]) : 0, 0);
     if (arr.pts.length > 1 && largo > m * 0.05) {
       const pr = $('#iProl').checked ? prolijar(arr.pts) : {pts: suavizar(arr.pts, m * 0.012), w: r3(m * 0.045)};
-      if (pr.rotonda) dis.el.unshift({t: 'circ', ...pr.rotonda, franjas: true});   // dibujaste un círculo: es la rotonda (va al fondo, debajo de las flechas)
+      if (pr.rotonda) dis.el.unshift({t: 'circ', ...pr.rotonda, franjas: false});   // dibujaste un círculo: es la rotonda (va al fondo, debajo de las flechas)
       else dis.el.push({t: 'tr', pts: pr.pts, w: pr.w, punta: true});
       sel = pr.rotonda ? 0 : dis.el.length - 1; props();
     }
