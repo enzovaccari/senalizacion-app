@@ -550,8 +550,23 @@ function laminas(D, ents, x0, s, filas, rowH, sinPlanilla = false) {
     // de modelo a la hoja (mm): entra en el área de dibujo (190 x 244), centrado
     const k = Math.min(1 / s, (marco ? 190 : 188) / bw, (marco ? 244 : 242) / bh), ox = 10 + (190 - bw * k) / 2, oy = 10 + (244 - bh * k) / 2;
     const Mp = [k, 0, 0, -k, ox - C[0] * k, oy + C[3] * k];
-    const el = [];
+    const el = [], saltar = new Set();
+    // informativas dibujadas a mano (rectángulo azul o verde con textos): pasan a ser señales editables
+    for (const o of gr) {
+      if (o.e.tipo !== 'HATCH') continue;
+      const col = colorDe(o.e), w = (o.c[2] - o.c[0]) / s, h = (o.c[3] - o.c[1]) / s; if (!col || w < 6 || h < 3 || w > 60 || h > 60) continue;
+      const den = gr.filter(t => (t.e.tipo === 'MTEXT' || t.e.tipo === 'TEXT') && !saltar.has(t.e)).filter(t => { const tx = num(t.e, 10), ty = num(t.e, 20); return tx >= o.c[0] - 1 && tx <= o.c[2] + 1 && ty >= o.c[1] - 1 && ty <= o.c[3] + 1; });
+      if (!den.length) continue;
+      const bh = o.c[3] - o.c[1], cyR = (o.c[1] + o.c[3]) / 2, ancho = 1.8, alto = +(ancho * h / w).toFixed(2);
+      const els = den.sort((a, b) => num(b.e, 20) - num(a.e, 20)).flatMap(t => { const ls = textoDe(t.e).split('\n'), pc = puntos(t.e), ym = pc.length ? (pc[0][1] + pc[1][1]) / 2 : num(t.e, 20), th = num(t.e, 40, 2); return ls.map((l, i) => ({t: 'txt', txt: l, x: 0, y: +(((cyR - ym) / bh + (i - (ls.length - 1) / 2) * th * 1.6 / bh) * alto).toFixed(3), h: +Math.max(0.05, th / bh * alto * 0.85).toFixed(3)})); });
+      const [px, py] = apl(Mp, [(o.c[0] + o.c[2]) / 2, cyR]);
+      el.push({t: 'sen', x: +px.toFixed(2), y: +py.toFixed(2), tam: +(Math.max(o.c[2] - o.c[0], o.c[3] - o.c[1]) * k).toFixed(2), cod: 'INF', val: '', pic: null, lay: {dis: {fondo: {color: col, forma: 'rect', w: ancho, h: alto}, el: els}}, est: '', ley: '', rot: 0, esp: false});
+      saltar.add(o.e); den.forEach(t => saltar.add(t.e));
+      // el borde del rectángulo (polilínea del mismo tamaño) tampoco se dibuja aparte
+      gr.forEach(t => { if ((t.e.tipo === 'LWPOLYLINE' || t.e.tipo === 'HATCH') && Math.abs(t.c[0] - o.c[0]) < 1.2 * s && Math.abs(t.c[2] - o.c[2]) < 1.2 * s && Math.abs(t.c[1] - o.c[1]) < 1.2 * s && Math.abs(t.c[3] - o.c[3]) < 1.2 * s) saltar.add(t.e); });
+    }
     for (const {e, c} of gr) {
+      if (saltar.has(e)) continue;
       if (e.tipo === 'INSERT') {
         const n = val(e, 2, ''), ef = nombreEf(D, n), cx = (c[0] + c[2]) / 2, cy = (c[1] + c[3]) / 2, [px, py] = apl(Mp, [cx, cy]);
         if (POSTES.test(ef)) { const st = estadoVis(D, n, ef); el.push({t: 'poste', x: +px.toFixed(2), y: +py.toFixed(2), n: st && /2/.test(st.nom) ? 2 : 1, rot: -num(e, 50), c: colorEnt(D, e)}); continue; }
