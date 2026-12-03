@@ -79,6 +79,12 @@ function primsElemento(e, f, K) {
     P.push({t: 'line', x1: x - dx, y1: y - dy, x2: x + dx, y2: y + dy, stroke: e.c || tc, w: e.w * K});
     return P;
   }
+  if (e.t === 'circ' && e.partida) {
+    // rotonda partida: el círculo queda en dos mitades, separadas por donde pasa la ruta derecho
+    const r = e.r * K, cx = e.x * K, cy = e.y * K, a = (e.partidaAng || 90) * Math.PI / 180, g = Math.min(r * 0.8, (e.corte || 0.1) * K / 2), dl = Math.asin(g / r);
+    [0, Math.PI].forEach(s => { const pts = []; for (let i = 0; i <= 24; i++) { const th = a + s + dl + (Math.PI - 2 * dl) * i / 24; pts.push([cx + r * Math.cos(th), cy + r * Math.sin(th)]); } P.push({t: 'fp', rings: [pts], fill: e.c || '#ff7f00'}); });
+    return P;
+  }
   if (e.t === 'circ') {
     P.push({t: 'circ', x: e.x * K, y: e.y * K, r: e.r * K, fill: e.c || '#ff7f00'});
     if (e.franjas) {
@@ -216,7 +222,7 @@ function props() {
     <div class="row"><span>Altura de letra</span><select id="pH">${ALTURAS.map(a => `<option value="${a}"${Math.abs(a - e.h) < 1e-4 ? ' selected' : ''}>${a.toFixed(3)} m</option>`).join('')}${ALTURAS.some(a => Math.abs(a - e.h) < 1e-4) ? '' : `<option value="${e.h}" selected>${(+e.h).toFixed(3)} m</option>`}</select></div>`;
   if (L && L.lbl) h += `<div class="row"><label for="pLbl">Número de ruta</label><input id="pLbl" type="text" inputmode="numeric" value="${e.lbl || ''}" style="width:90px"></div>`;
   if (L && L.tipo === 'pic') h += `<div class="row"><label><input type="checkbox" id="pCaja"${I.conCaja(e) ? ' checked' : ''}> Fondo blanco (dibujo negro)</label></div>`;
-  if (e.t === 'circ') h += `<div class="row"><label><input type="checkbox" id="pFranjas"${e.franjas ? ' checked' : ''}> Con franjas blancas</label></div>`;
+  if (e.t === 'circ') h += `<div class="row"><label><input type="checkbox" id="pFranjas"${e.franjas ? ' checked' : ''}> Con franjas blancas</label><label><input type="checkbox" id="pPartida"${e.partida ? ' checked' : ''}> Partida</label></div>`;
   if (e.t === 'tr' || e.t === 'ln') h += `<div class="row"><span>Ancho</span><button class="ghost" data-p="w-">−</button><button class="ghost" data-p="w+">+</button>${e.t === 'tr' ? `<label><input type="checkbox" id="pPunta"${e.punta !== false ? ' checked' : ''}> Con punta de flecha</label>` : ''}</div>`;
   if (e.t !== 'circ' && e.t !== 'tr') h += `<div class="row"><button class="ghost" data-p="r-">⟲ 90°</button><button class="ghost" data-p="r+">⟳ 90°</button><input type="number" id="pRot" step="15" value="${e.rot || 0}" style="width:76px" aria-label="Ángulo"> °${e.t === 'g' ? `<button class="ghost" data-p="esp" aria-pressed="${!!e.esp}">⇋ Espejar</button>` : ''}</div>`;
   h += `<div class="row"><span>Tamaño</span><button class="ghost" data-p="s-">−</button><button class="ghost" data-p="s+">+</button><button class="ghost" data-p="cx">Centrar ↔</button><button class="ghost" data-p="cy">Centrar ↕</button></div>
@@ -227,6 +233,7 @@ function props() {
   const lb = $('#pLbl'); if (lb) { lb.onfocus = guardarPaso; lb.oninput = () => { e.lbl = lb.value.trim(); dibujar(); }; }
   const cj = $('#pCaja'); if (cj) cj.onchange = () => { guardarPaso(); e.caja = cj.checked; dibujar(); };
   const fr = $('#pFranjas'); if (fr) fr.onchange = () => { guardarPaso(); e.franjas = fr.checked; dibujar(); };
+  const pa = $('#pPartida'); if (pa) pa.onchange = () => { guardarPaso(); e.partida = pa.checked; if (e.partida && e.partidaAng == null) e.partidaAng = 90; dibujar(); };
   const pu = $('#pPunta'); if (pu) pu.onchange = () => { guardarPaso(); e.punta = pu.checked; dibujar(); };
   const ro = $('#pRot'); if (ro) ro.oninput = () => { e.rot = (+ro.value || 0) % 360; dibujar(); };
 }
@@ -333,7 +340,7 @@ function trazoRotonda(pts, rot, w) {
   const r0 = Math.max(dist(pts[0]), R + f + w * 2), r1 = Math.max(dist(pts[pts.length - 1]), R + f + w * 3);
   const P = (a, r) => [c[0] + Math.cos(a) * r, c[1] + Math.sin(a) * r];
   const opuesto = Math.abs(((a1 - a0) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI) < 20 * GR;
-  if (opuesto && Math.min(...pts.map(dist)) < rot.r * 0.8) { rot.partida = true; return [P(a0, r0), P(a1, r1)].map(([x, y]) => [r3(x), r3(y)]); }
+  if (opuesto && Math.min(...pts.map(dist)) < rot.r * 0.8) { rot.partida = true; rot.partidaAng = Math.round(a0 / GR); rot.corte = r3(w * 1.6); return [P(a0, r0), P(a1, r1)].map(([x, y]) => [r3(x), r3(y)]); }
   let giro = ((a0 - a1) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI); if (giro < 5 * GR) giro = 2 * Math.PI;   // misma rama: vuelta completa (retorno)
   const da = Math.min(f / R, giro / 2 - 2 * GR), ini = a0 - da, fin = a0 - giro + da, a1r = a0 - giro;
   const o = [P(a0, r0), P(a0, R + f)];
