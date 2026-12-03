@@ -144,7 +144,15 @@ function renderTabla() {
     return `<span class="sg${F.edit === it.id ? ' ed' : ''}" data-id="${esc(it.id)}" title="${esc(it.cod + ' ' + s.nom)}">${svgSen(s, it.val, 44, m, picDe(it), it.lay, it.rot)}${it.est ? `<span class="lt" title="${esc(letDesc(it.est))}">${esc(it.est)}</span>` : ''}${it.ley ? `<span class="cap">${esc(it.ley)}</span>` : ''}${it.fotos && it.fotos.length ? '📷' : ''}</span>`; }).join('')}</div>`;
   // láminas en planta intercaladas en su lugar (como van a salir en el PDF)
   const L = (p.laminas || []).slice().sort((x, y) => window.LAM.orden(x) - window.LAM.orden(y)); let li = 0;
-  const filaLam = l => `<tr class="lamrow"><td colspan="6"><button class="lamb" data-lam="${esc(l.id)}"><span class="lamth">${window.LAM.svg(l, {rotulo: false})}</span><span><b>📐 Lámina en planta: ${esc(l.nombre)}</b><small>${l.km ? 'Km ' + esc(l.km) : l.tras ? 'después del Km ' + esc(l.tras) : ''} · ${l.el.filter(e => e.t === 'sen').length} señales · tocá para verla y editarla</small></span></button></td></tr>`;
+  // la lámina se desglosa en la planilla: una fila por Km con sus señales (en el PDF y el CAD sale como lámina en planta)
+  const filaLam = l => {
+    const ss = l.el.filter(e => e.t === 'sen'), grupos = new Map();
+    ss.forEach(e => { const k = e.prog || '—'; if (!grupos.has(k)) grupos.set(k, {prog: k, LI: [], I: [], D: [], LD: [], obs: []}); const g = grupos.get(k), ld = e.lado || 'D'; (g[ld] || g.D).push({it: e, mir: ld === 'D' || ld === 'LD'}); if (e.ley) g.obs.push(e.ley.replace(/\n/g, ' ')); });
+    const gs = [...grupos.values()].sort((x, y) => (progNum(x.prog) || 1e12) - (progNum(y.prog) || 1e12));
+    const celda = arr => `<div class="cell">${arr.map(({it, mir}) => { const s = sen(it.cod); return `<span class="sg" data-lam="${esc(l.id)}" title="${esc(it.cod + ' ' + s.nom)}">${svgSen(s, it.val, 44, espejo(mir, s, it), picDe(it), it.lay, it.rot)}${it.est ? `<span class="lt">${esc(it.est)}</span>` : ''}</span>`; }).join('')}</div>`;
+    return `<tr class="lamrow"><td colspan="6"><button class="lamb" data-lam="${esc(l.id)}"><span class="lamth">${window.LAM.svg(l, {rotulo: false})}</span><span><b>📐 Lámina en planta: ${esc(l.nombre)}</b><small>${ss.length} señales · en el PDF y el CAD va como lámina · tocá para verla y editarla</small></span></button></td></tr>`
+      + gs.map(g => `<tr class="lamsen"><td class="km">${esc(g.prog)}</td><td class="c">${celda(g.LI)}</td><td class="izq">${celda(g.I)}</td><td>${celda(g.D)}</td><td class="c">${celda(g.LD)}</td><td class="meta">${esc(g.obs.join(' · '))}</td></tr>`).join('');
+  };
   const antes = r => { let s = ''; const n = r.pk ? itemNum(r.pk) : progNum(r.prog); while (li < L.length && window.LAM.orden(L[li]) < n) s += filaLam(L[li++]); return s; };
   tb.innerHTML = filas(p).map(r => antes(r) + (r.pk
     ? `<tr><td class="km"><span class="sg${F.edit === r.pk.id ? ' ed' : ''}" data-id="${esc(r.pk.id)}"><span class="pk">PK ${esc(r.pk.val)}</span>${r.pk.est ? `<span class="lt">${esc(r.pk.est)}</span>` : ''}</span></td><td class="c"></td><td class="izq"></td><td></td><td class="c"></td><td class="meta">${esc(r.pk.obs || '')}</td></tr>`

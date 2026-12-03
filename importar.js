@@ -572,8 +572,10 @@ function laminas(D, ents, x0, s, filas, rowH, sinPlanilla = false) {
     const verticales = el.filter(x => x.t === 'lin' && x.pts.length >= 2 && Math.abs(x.pts[0][0] - x.pts[x.pts.length - 1][0]) < 3 && Math.abs(x.pts[0][1] - x.pts[x.pts.length - 1][1]) > 120);
     const ejeX = verticales.length ? verticales.reduce((a, x) => a + x.pts[0][0], 0) / verticales.length : 105;
     el.filter(x => x.t === 'sen').forEach(x => {
-      const c = kmTx.map(t => ({t, d: Math.hypot(t.x - x.x, (t.y - x.y) * 1.5)})).sort((a, b) => a.d - b.d)[0];
-      if (c && c.d < 30) x.prog = c.t.txt.trim().replace(',', '.');
+      // el número suele estar al costado, a la misma altura; si no, el más cercano
+      const c = kmTx.map(t => ({t, d: Math.hypot(t.x - x.x, (t.y - x.y) * 3)})).sort((a, b) => a.d - b.d)[0];
+      const c2 = kmTx.map(t => ({t, d: Math.hypot(t.x - x.x, t.y - x.y)})).sort((a, b) => a.d - b.d)[0];
+      if (c && c.d < 30) x.prog = c.t.txt.trim().replace(',', '.'); else if (c2 && c2.d < 40) x.prog = c2.t.txt.trim().replace(',', '.');
       x.lado = x.x < ejeX ? 'I' : 'D';
     });
     // los rellenos van abajo de las líneas, y estas abajo de textos y señales

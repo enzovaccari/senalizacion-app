@@ -74,9 +74,11 @@ async function dibujarEje(A) {
 async function ubicarPorKm() {
   const A = A_, eje = await A.ejeProy();
   if (!eje) { A.toast(A.proy().ruta ? 'Esta ruta todavía no tiene postes calibrados' : 'Poné el número de ruta en el proyecto'); return; }
-  let n = 0, no = 0;
+  let n = 0, no = 0; const vistos = new Map();
   window.APP.todasSenales(A.proy()).filter(i => !tieneGps(i)).forEach(it => {
-    const m = it.cod === 'PK' ? +it.val * 1000 : A.progNum(it.prog), q = window.GEO.punto(eje, m, it.cod === 'PK' ? 'A' : it.lado);
+    // si hay varias en el mismo Km y lado, se separan 6 m para que se vean todas
+    const m0 = it.cod === 'PK' ? +it.val * 1000 : A.progNum(it.prog), clave = m0 + '|' + it.lado, rep = (vistos.get(clave) || 0); vistos.set(clave, rep + 1);
+    const m = m0 + rep * 6, q = window.GEO.punto(eje, m, it.cod === 'PK' ? 'A' : it.lado);
     if (q) { it.lat = q.lat; it.lon = q.lon; it.ubic = 'km'; n++; } else no++;
   });
   A.save(); dibujar(A); ajustar();
