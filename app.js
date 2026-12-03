@@ -495,11 +495,12 @@ async function importarDXF(f) {
   const n = leerNombre(f.name.replace(/_/g, ' ')), p = nuevoProyecto();
   if (n) Object.assign(p, {ruta: n.ruta, desde: n.desde.replace('.', 'k'), hasta: n.hasta.replace('.', 'k'), ver: n.ver, fecha: n.anio + p.fecha.slice(4)});
   p.nombre = (n && nombreDNV(p)) || f.name.replace(/\.dxf$/i, '');
+  p.laminas = (r.laminas || []).map((l, i) => ({id: 'l' + Date.now().toString(36) + i, nombre: l.nombre, km: '', tras: l.tras || '', kmRef: l.km, el: l.el}));
   p.items = r.items; p.importado = {archivo: f.name, fecha: new Date().toISOString(), desconocidas: r.desconocidas};
   save(); renderProys(); limpiar(false); $('#dProy').close();
   const nSen = r.items.filter(i => i.cod !== 'PK').length, nPk = r.items.length - nSen;
   const raras = r.desconocidas.map(([k, c]) => `${k} (${c})`).join(', ');
-  toast(`Proyecto importado: ${nSen} señales y ${nPk} PK` + (raras ? ' · revisá: ' + raras : ''));
+  toast(`Proyecto importado: ${nSen} señales, ${nPk} PK` + (p.laminas.length ? ` y ${p.laminas.length} lámina${p.laminas.length > 1 ? 's' : ''} en planta` : '') + (raras ? ' · revisá: ' + raras : ''));
   if (raras) setTimeout(() => alert('Estos bloques del DXF no los reconocí y quedaron con su nombre (podés cambiarlos por la señal que corresponde):\n\n' + raras), 400);
 }
 $('#pImpF').onchange = async e => {
@@ -530,7 +531,20 @@ $('#btnExp').onclick = () => $('#dExp').showModal();
 // Geometría de la lámina (mm, A4 vertical), copiada de la planilla de la DNV
 const G = {W: 210, H: 297, x0: 10, x1: 200, top: 10, hHead: 11, hRow: 16.5, rows: 14, cols: [10, 34, 51.5, 97.5, 143.5, 161, 200], tb: 255.5, tbH: 26};
 const HEADS = ['Km', 'lat.', 'Izquierda', 'Derecha', 'lat.', 'OBS.'];
-function paginar(p) { const r = filas(p), pg = []; for (let i = 0; i < Math.max(1, r.length); i += G.rows) pg.push(r.slice(i, i + G.rows)); return pg; }
+// hojas del proyecto: la planilla de a 14 filas, con las láminas en planta intercaladas en su Km
+// (la hoja de antes queda a medias, va la lámina y la planilla sigue en una hoja nueva)
+function paginar(p) {
+  const r = filas(p), L = (p.laminas || []).slice().sort((x, y) => window.LAM.orden(x) - window.LAM.orden(y)), pg = []; let cur = [], li = 0;
+  const corta = () => { if (cur.length) { pg.push(cur); cur = []; } };
+  for (const row of r) {
+    const n = row.pk ? itemNum(row.pk) : progNum(row.prog);
+    while (li < L.length && window.LAM.orden(L[li]) < n) { corta(); pg.push({lam: L[li++]}); }
+    cur.push(row); if (cur.length === G.rows) corta();
+  }
+  corta(); while (li < L.length) pg.push({lam: L[li++]});
+  if (!pg.length) pg.push([]);
+  return pg;
+}
 // escudo del rótulo (escudo.js, vectorial) dibujado en una imagen para el PDF
 let escudoImg = null;
 function escudoPNG() {
@@ -599,8 +613,16 @@ $('#xPdf').onclick = async () => {
   const {jsPDF} = window.jspdf, doc = new jsPDF({unit: 'mm', format: 'a4'});
   const pages = paginar(p); let lam = +p.lam || 1;
   const T = (x, y, s, txt, al = 'c', bold = false, color = '#000') => { doc.setFont('helvetica', bold ? 'bold' : 'normal'); doc.setFontSize(s / 0.3528); doc.setTextColor(color); doc.text(String(txt), x, y, {align: al === 'c' ? 'center' : al === 'r' ? 'right' : 'left', baseline: 'middle'}); };
+  const rotuloPDF = () => {
+    const rb = cajaRotulo(p, lam++);
+    doc.setLineWidth(0.3); doc.setDrawColor(0); doc.setFillColor('#dcdcdc'); doc.rect(...rb.fill, 'F');
+    rb.lines.forEach(l => doc.line(...l));
+    rb.txt.forEach(t => T(t.x, t.y, t.s, t.txt, t.al, t.bold, t.color || '#000'));
+    const esc = escudoPNG(); if (esc) doc.addImage(esc, 'PNG', rb.escudo.x, rb.escudo.y, rb.escudo.h * window.ESCUDO.w, rb.escudo.h, 'escudo', 'FAST');
+  };
   pages.forEach((rows, pi) => {
     if (pi) doc.addPage();
+    if (rows.lam) { window.LAM.pdf(doc, rows.lam); rotuloPDF(); return; }   // lámina en planta
     doc.setLineWidth(0.3); doc.setDrawColor(0);
     doc.setFillColor('#dcdcdc'); doc.rect(G.x0, G.top, G.x1 - G.x0, G.hHead, 'F');
     const bottom = G.top + G.hHead + G.rows * G.hRow;
@@ -619,11 +641,7 @@ $('#xPdf').onclick = async () => {
       }));
       if (r.obs.length) { doc.setFont('helvetica', 'normal'); doc.setFontSize(2.9 / 0.3528); const ls = doc.splitTextToSize(r.obs.join('\n'), G.x1 - G.cols[5] - 3).slice(0, 4); ls.forEach((l, k) => T(G.cols[5] + 1.5, mid + (k - (ls.length - 1) / 2) * 3.4, 2.9, l, 'l')); }
     });
-    const rb = cajaRotulo(p, lam++);
-    doc.setFillColor('#dcdcdc'); doc.rect(...rb.fill, 'F');
-    rb.lines.forEach(l => doc.line(...l));
-    rb.txt.forEach(t => T(t.x, t.y, t.s, t.txt, t.al, t.bold, t.color || '#000'));
-    const esc = escudoPNG(); if (esc) doc.addImage(esc, 'PNG', rb.escudo.x, rb.escudo.y, rb.escudo.h * window.ESCUDO.w, rb.escudo.h, 'escudo', 'FAST');
+    rotuloPDF();
   });
   if ($('#xFotos').checked) {
     const fs = []; for (const it of [...p.items].sort((a, b) => itemNum(a) - itemNum(b))) for (const id of it.fotos || []) fs.push({it, id});
@@ -760,6 +778,7 @@ async function nuevaEn(lat, lon) {
   $('#btnSel').click();   // elegir la señal
 }
 
+$('#btnLam').onclick = () => window.LAM.lista();
 $('#btnMapa').onclick = () => window.abrirMapa({nuevaEn, kmDe, proy, sen, svgSen, espejo, picDe, LADOS, rotulo: rotuloMapa, ejeProy, actualizarKm, progNum, renderTabla, save: () => { save(); renderTabla(); }, toast, cargar, editando: () => F.edit ? proy().items.find(i => i.id === F.edit) : null});
 
 /* ---------- arranque ---------- */
@@ -769,12 +788,12 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.se
 // cuando termina de cargar la letra DNV se redibujan la planilla y la señal elegida
 if (document.fonts) document.fonts.load('20px DNV').then(() => { renderTabla(); renderSel(); }).catch(() => {});
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-window.__app = {DB, progNum, filas, proy};
+window.__app = {DB, progNum, filas, proy, save};
 // una señal sola (para el CAD georreferenciado): centrada en (0, 0) y con su lado mayor de S unidades
 function celdaSuelta(it, S) {
   const s = sen(it.cod), m = espejo(it.lado === 'D' || it.lado === 'LD', s, it), pic = picDe(it), rot = normRot(it.rot), b = caja(s, it.val, m, pic, it.lay, rot);
   const k = S / Math.max(b.w, b.h), vw = b.w * k, vh = b.h * k, vx = -vw / 2, vy = -vh / 2;
   return {s, it, m, rot, k, cx: vx - b.x0 * k, cy: vy - b.y0 * k, vx, vy, vw, vh, cap: null, pic};
 }
-window.APP = {leerNombre, nombreDNV, kmDe, proy, paginar, layoutCelda, cajaRotulo, G, HEADS, nomArch, entregar, celdaSuelta, rotuloMapa, sen, LADOS, toast};
+window.APP = {catalogoLista, leerNombre, nombreDNV, kmDe, proy, paginar, layoutCelda, cajaRotulo, G, HEADS, nomArch, entregar, celdaSuelta, rotuloMapa, sen, LADOS, toast};
 }

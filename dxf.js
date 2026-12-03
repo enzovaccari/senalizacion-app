@@ -189,9 +189,33 @@ window.exportarDXF = async function (geo = null) {
     ext = [x0 - 50, y0 - 50, x1 + 50, y1 + 50];
   }
   let lam = +p.lam || 1;
+  function rotulo() {
+    const rb = cajaRotulo(p, lam++);
+    rb.lines.forEach(l => L(...l, 'ROTULO'));
+    rb.txt.forEach(t => TX(t.x, t.y, t.s, t.txt, t.al, 'ROTULO', t.color ? 5 : undefined));
+    if (window.ESCUDO) { const k = rb.escudo.h; ent('INSERT', 'ROTULO', [['2', 'ESCUDO_MTOP'], ['10', OX + rb.escudo.x], ['20', Y(rb.escudo.y)], ['30', 0], ['41', k], ['42', k], ['43', k]]); }
+  }
+  // lámina en planta: líneas con su grosor y color, rellenos, textos, señales como bloques
+  function lamina(Lm) {
+    for (const e of Lm.el) {
+      if (e.t === 'sen') {
+        const c = window.APP.celdaSuelta(window.LAM.itDe(e), e.tam || 12); c.cx += e.x; c.cy += e.y; c.vx += e.x; c.vy += e.y;
+        dibujar(c, e.y); if (e.est) TX(c.vx + c.vw + 0.5, c.vy + 1.2, 2.2, e.est, 'l', 'LETRAS', 5);
+        if (e.ley) String(e.ley).split('\n').forEach((l, i, ls) => TX(c.vx - 1, e.y + (i - (ls.length - 1) / 2) * 3, 1.9, l, 'r', 'LAM_TEXTO'));
+        continue;
+      }
+      for (const q of window.LAM.prims(e)) {
+        if (q.k === 'line') { E.push('0', 'POLYLINE', '8', 'LAM_DIBUJO', '62', String(aci(q.c)), '66', '1', '10', '0', '20', '0', '30', '0', '70', '0', '40', String(f3(q.w > 0.25 ? q.w : 0)), '41', String(f3(q.w > 0.25 ? q.w : 0))); q.pts.forEach(([x, y]) => E.push('0', 'VERTEX', '8', 'LAM_DIBUJO', '10', String(f3(OX + x)), '20', String(f3(Y(y))), '30', '0')); E.push('0', 'SEQEND', '8', 'LAM_DIBUJO'); }
+        else if (q.k === 'poly') triangularAnillos(q.rings).forEach(t => ent('SOLID', 'LAM_RELLENO', [['10', OX + t[0][0]], ['20', Y(t[0][1])], ['30', 0], ['11', OX + t[1][0]], ['21', Y(t[1][1])], ['31', 0], ['12', OX + t[2][0]], ['22', Y(t[2][1])], ['32', 0], ['13', OX + t[2][0]], ['23', Y(t[2][1])], ['33', 0]], aci(q.c)));
+        else if (q.k === 'circ') ent('CIRCLE', 'LAM_DIBUJO', [['10', OX + q.x], ['20', Y(q.y)], ['30', 0], ['40', q.r]], aci(q.c));
+        else if (q.k === 'text') String(q.txt).split('\n').forEach((l, i, ls) => { const pso = q.h * 1.62, va = q.va || 'b', d0 = va === 't' ? q.h / 2 : va === 'm' ? -(ls.length - 1) * pso / 2 : -(ls.length - 1) * pso - q.h / 2; TX(q.x, q.y + d0 + i * pso, q.h, l, q.al || 'l', 'LAM_TEXTO', aci(q.c || '#000000'), undefined, q.rot || 0); });
+      }
+    }
+  }
   if (!geo) pages.forEach((rows, pi) => {
     OX = pi * 230;
     [[0, 0, G.W, 0], [G.W, 0, G.W, G.H], [G.W, G.H, 0, G.H], [0, G.H, 0, 0]].forEach(([a, b, c, d]) => ent('LINE', 'MARCO', [['10', OX + a], ['20', b], ['30', 0], ['11', OX + c], ['21', d], ['31', 0]]));
+    if (rows.lam) { lamina(rows.lam); rotulo(); return; }   // lámina en planta
     const bottom = G.top + G.hHead + G.rows * G.hRow;
     L(G.x0, G.top, G.x1, G.top); L(G.x0, bottom, G.x1, bottom);
     G.cols.forEach(x => L(x, G.top, x, bottom));
@@ -204,10 +228,7 @@ window.exportarDXF = async function (geo = null) {
       [['LI', 1], ['I', 2], ['D', 3], ['LD', 4]].forEach(([k, col]) => layoutCelda(r[k], col, y).forEach(c => dibujar(c, mid)));
       if (r.obs.length) r.obs.join(' · ').match(/.{1,21}(\s|$)|.{1,21}/g).slice(0, 4).forEach((l, k, a) => TX(G.cols[5] + 1.5, mid + (k - (a.length - 1) / 2) * 3.4, 2.9, l.trim(), 'l', 'OBS'));
     });
-    const rb = cajaRotulo(p, lam++);
-    rb.lines.forEach(l => L(...l, 'ROTULO'));
-    rb.txt.forEach(t => TX(t.x, t.y, t.s, t.txt, t.al, 'ROTULO', t.color ? 5 : undefined));
-    if (window.ESCUDO) { const k = rb.escudo.h; ent('INSERT', 'ROTULO', [['2', 'ESCUDO_MTOP'], ['10', OX + rb.escudo.x], ['20', Y(rb.escudo.y)], ['30', 0], ['41', k], ['42', k], ['43', k]]); }
+    rotulo();
   });
 
   // bloques: un bloque por código de señal, dibujado completo y con colores
@@ -257,7 +278,7 @@ window.exportarDXF = async function (geo = null) {
     for (const c of window.ESCUDO.capas) triangularAnillos(c.rings).forEach(t => solid(t, aci(c.color)));
     b('0', 'ENDBLK', '8', '0');
   }
-  const layers = [['0', 7], ['MARCO', 8], ['GRILLA', 7], ['TEXTO', 7], ['KM', 7], ['LETRAS', 1], ['VALOR', 7], ['OBS', 7], ['SENALES', 7], ['ROTULO', 7], ['INF_FONDO', 7], ['INF_ELEMENTOS', 7], ['INF_TEXTO', 7], ['ETIQUETAS', 7], ['UBICACION', 1], ['RUTA_OSM', 8]];
+  const layers = [['0', 7], ['MARCO', 8], ['GRILLA', 7], ['TEXTO', 7], ['KM', 7], ['LETRAS', 1], ['VALOR', 7], ['OBS', 7], ['SENALES', 7], ['ROTULO', 7], ['INF_FONDO', 7], ['INF_ELEMENTOS', 7], ['INF_TEXTO', 7], ['ETIQUETAS', 7], ['UBICACION', 1], ['RUTA_OSM', 8], ['LAM_DIBUJO', 7], ['LAM_RELLENO', 7], ['LAM_TEXTO', 7]];
   const H = ['0', 'SECTION', '2', 'HEADER', '9', '$ACADVER', '1', 'AC1009', '9', '$DWGCODEPAGE', '3', 'ANSI_1252', '9', '$INSBASE', '10', 0, '20', 0, '30', 0, '9', '$EXTMIN', '10', f3(ext[0]), '20', f3(ext[1]), '30', 0, '9', '$EXTMAX', '10', f3(ext[2]), '20', f3(ext[3]), '30', 0, '9', '$FILLMODE', '70', 1, '0', 'ENDSEC',
     '0', 'SECTION', '2', 'TABLES',
     '0', 'TABLE', '2', 'LTYPE', '70', 1, '0', 'LTYPE', '2', 'CONTINUOUS', '70', 0, '3', 'Solid line', '72', 65, '73', 0, '40', 0, '0', 'ENDTAB',

@@ -40,6 +40,11 @@ function leerDXF(txt) {
     const sec = P[i + 1][1]; i += 2;
     if (sec === 'TABLES') {
       for (; i < P.length && !(P[i][0] === 0 && P[i][1] === 'ENDSEC'); i++) {
+        if (P[i][0] === 0 && P[i][1] === 'LAYER') {
+          const ly = {name: '', c: 7, tc: null, off: false}; let j = i + 1;
+          for (; j < P.length && P[j][0] !== 0; j++) { const [c, v] = P[j]; if (c === 2) ly.name = v; else if (c === 62) { ly.c = Math.abs(+v); ly.off = +v < 0; } else if (c === 420) ly.tc = +v; else if (c === 70) ly.frz = (+v & 1) === 1; }
+          (D.capas || (D.capas = new Map())).set(ly.name, ly); i = j - 1; continue;
+        }
         if (P[i][0] !== 0 || P[i][1] !== 'BLOCK_RECORD') continue;
         const r = {h: '', name: '', rep: ''}; let j = i + 1, app = '';
         for (; j < P.length && P[j][0] !== 0; j++) {
@@ -92,7 +97,7 @@ function leerDXF(txt) {
 }
 
 /* ---------------- geometría ---------------- */
-const plano = s => String(s || '').replace(/\\P/g, '\n').replace(/\\[ACcFfHhQTWp][^;\\]*;/g, '').replace(/\\[LlOoKk]/g, '').replace(/[{}]/g, '').replace(/%%[cC]/g, 'Ø').replace(/%%[dD]/g, '°').replace(/\\~/g, ' ').replace(/[ \t]+/g, ' ').trim();
+const plano = s => String(s || '').replace(/\\P/g, '\n').replace(/\\[ACcFfHhQTWp][^;\\]*;/g, '').replace(/\\[LlOoKk]/g, '').replace(/[{}]/g, '').replace(/\^I/g, ' ').replace(/%%[cC]/g, 'Ø').replace(/%%[dD]/g, '°').replace(/\\~/g, ' ').replace(/[ \t]+/g, ' ').trim();
 const textoDe = e => plano(e.tipo === 'MTEXT' ? todos(e, 3).join('') + (val(e, 1) || '') : val(e, 1));
 const invisible = e => num(e, 60) === 1;
 // atributo: de una línea (código 1) o de varias (MTEXT incrustado después del código 101)
@@ -111,9 +116,9 @@ function puntos(e) {
   if (T === 'ELLIPSE') { const x = num(e, 10), y = num(e, 20), r = Math.hypot(num(e, 11), num(e, 21)); return [[x - r, y - r], [x + r, y + r]]; }
   if (T === 'LWPOLYLINE' || T === 'SOLID' || T === 'SPLINE' || T === '3DFACE') return xs.map((x, i) => [+x, +ys[i]]);
   if (T === 'POLYLINE') return (e.sub || []).map(v => [num(v, 10), num(v, 20)]);
-  if (T === 'HATCH') return xs.slice(1).map((x, i) => [+x, +ys[i + 1]]);   // el primer punto es la elevación
+  if (T === 'HATCH') { const r = anillosHatch(e).flat(); return r.length ? r : xs.slice(1, 2).map((x, i) => [+x, +ys[i + 1]]); }   // solo el contorno (no la elevación ni los puntos semilla)
   if (T === 'TEXT' || T === 'ATTRIB' || T === 'MTEXT') {
-    const x = num(e, 10), y = num(e, 20), h = num(e, 40, 2.5), t = textoDe(e), ls = t.split('\n'), w = T === 'MTEXT' && num(e, 41) ? num(e, 41) : Math.max(...ls.map(l => l.length)) * h * 0.62;
+    const x = num(e, 10), y = num(e, 20), h = num(e, 40, 2.5), t = textoDe(e), ls = t.split('\n'), w = Math.min(T === 'MTEXT' && num(e, 41) ? num(e, 41) : 1e9, Math.max(...ls.map(l => l.length)) * h * 0.62);   // el ancho del recuadro de MTEXT a veces es enorme
     return [[x, y], [x + w, y + h * ls.length * 1.4 * (T === 'MTEXT' ? -1 : 1)]];
   }
   return [];
@@ -393,7 +398,8 @@ function leer(txt, nombreArchivo) {
   const kmN = i => { const m = /^(\d+)\.(\d{3})$/.exec(i.prog || ''); return m ? +m[1] * 1000 + +m[2] : NaN; };
   const ks = items.filter(i => i.cod !== 'PK' && !i._soloObs).map(kmN).filter(isFinite), k0 = Math.min(...ks) - 1000, k1 = Math.max(...ks) + 1000;
   const fuera = i => i.cod === 'PK' && (!+i.val || !(kmN(i) >= k0 && kmN(i) <= k1));
-  return {items: items.filter(i => !i._soloObs && !fuera(i)), filas: filas.length, desconocidas: [...desconocidas.entries()], nombre: nombreArchivo};
+  const lams = laminas(D, ents, x0, s, filas, rowH);
+  return {laminas: lams, items: items.filter(i => !i._soloObs && !fuera(i)), filas: filas.length, desconocidas: [...desconocidas.entries()], nombre: nombreArchivo};
 }
 // color de un relleno: azul o verde de informativa (si no, no es una informativa)
 function colorDe(e) {
@@ -405,5 +411,171 @@ function colorDe(e) {
   return null;
 }
 
-window.IMPORTAR_DXF = {leer, leerDXF, _int: {estadoVis, nombreEf, espejada, cajaEnt, senalDe}};
+/* ---------------- láminas en planta dibujadas al costado de la planilla ---------------- */
+const hexRGB = v => '#' + (v & 0xffffff).toString(16).padStart(6, '0');
+function aciHex(a) { if (a === 7 || a === 255) return '#000000'; if (!window.ACI_RGB || a < 1 || a > 255) return '#000000'; return '#' + window.ACI_RGB.substr((a - 1) * 6, 6); }
+// color de una entidad: propio, de la capa, o del bloque que la contiene
+function colorEnt(D, e, padre) {
+  const tc = val(e, 420); if (tc !== undefined) return hexRGB(+tc);
+  const a = num(e, 62, 256), ly = val(e, 8, '0');
+  if (a === 0) return padre || '#000000';
+  if (a === 256) { if (ly === '0' && padre) return padre; const L = D.capas && D.capas.get(ly); return L ? (L.tc != null ? hexRGB(L.tc) : aciHex(L.c)) : '#000000'; }
+  return aciHex(a);
+}
+const capaVisible = (D, e) => { const L = D.capas && D.capas.get(val(e, 8, '0')); return !L || (!L.off && !L.frz); };
+// matriz afín [a, b, c, d, e, f]: (x, y) -> (a x + c y + e, b x + d y + f)
+const mult = (M, N) => [M[0] * N[0] + M[2] * N[1], M[1] * N[0] + M[3] * N[1], M[0] * N[2] + M[2] * N[3], M[1] * N[2] + M[3] * N[3], M[0] * N[4] + M[2] * N[5] + M[4], M[1] * N[4] + M[3] * N[5] + M[5]];
+const apl = (M, [x, y]) => [M[0] * x + M[2] * y + M[4], M[1] * x + M[3] * y + M[5]];
+function matIns(e, b) {
+  const sx = num(e, 41, 1), sy = num(e, 42, 1), a = num(e, 50) * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a), ix = num(e, 10), iy = num(e, 20);
+  return mult([ca, sa, -sa, ca, ix, iy], [sx, 0, 0, sy, -b.bx * sx, -b.by * sy]);
+}
+const arcoPts = (x, y, r, a0, a1, n) => { if (a1 < a0) a1 += 360; const m = n || Math.max(6, Math.ceil((a1 - a0) / 10)), o = []; for (let i = 0; i <= m; i++) { const a = (a0 + (a1 - a0) * i / m) * Math.PI / 180; o.push([x + r * Math.cos(a), y + r * Math.sin(a)]); } return o; };
+// vértices de una polilínea con curvas (bulge)
+function conBulge(vs, cerrada) {
+  const out = []; const n = vs.length;
+  for (let i = 0; i < n; i++) {
+    const [x1, y1, b] = vs[i]; out.push([x1, y1]);
+    if (!b || (!cerrada && i === n - 1)) continue;
+    const [x2, y2] = vs[(i + 1) % n], th = 4 * Math.atan(b), dx = x2 - x1, dy = y2 - y1, c = Math.hypot(dx, dy); if (!c) continue;
+    const r = c / (2 * Math.sin(th / 2)), mx = (x1 + x2) / 2, my = (y1 + y2) / 2, h = r * Math.cos(th / 2), cx = mx - h * dy / c, cy = my + h * dx / c;
+    const a1 = Math.atan2(y1 - cy, x1 - cx), m = Math.max(2, Math.ceil(Math.abs(th) / 0.17));
+    for (let k = 1; k < m; k++) { const a = a1 + th * k / m; out.push([cx + Math.abs(r) * Math.cos(a), cy + Math.abs(r) * Math.sin(a)]); }
+  }
+  return out;
+}
+function anillosHatch(e) {
+  const T = e.t, rings = []; let i = T.findIndex(p => p[0] === 91); if (i < 0) return rings;
+  const nb = +T[i][1]; i++;
+  for (let b = 0; b < nb && i < T.length; b++) {
+    while (i < T.length && T[i][0] !== 92) i++; if (i >= T.length) break;
+    const fl = +T[i][1]; i++;
+    if (fl & 2) {   // polilínea
+      let hasB = 0, n = 0; while (i < T.length && T[i][0] !== 93) { if (T[i][0] === 72) hasB = +T[i][1]; i++; } n = +T[i][1]; i++;
+      const vs = []; for (let k = 0; k < n && i < T.length; k++) { let x = 0, y = 0, bb = 0; if (T[i][0] === 10) { x = +T[i][1]; i++; } if (T[i][0] === 20) { y = +T[i][1]; i++; } if (hasB && T[i] && T[i][0] === 42) { bb = +T[i][1]; i++; } vs.push([x, y, bb]); }
+      rings.push(conBulge(vs, true));
+    } else {
+      while (i < T.length && T[i][0] !== 93) i++; const ne = +T[i][1]; i++; const r = [];
+      for (let k = 0; k < ne && i < T.length; k++) {
+        while (i < T.length && T[i][0] !== 72) i++; const ty = +T[i][1]; i++;
+        const g = {}; while (i < T.length && ![72, 97, 92, 75, 98].includes(T[i][0])) { const c = T[i][0]; if (!(c in g)) g[c] = []; g[c].push(+T[i][1]); i++; }
+        const v = c => (g[c] || [0])[0];
+        if (ty === 1) r.push([v(10), v(20)], [v(11), v(21)]);
+        else if (ty === 2) { let a0 = v(50), a1 = v(51); const ccw = (g[73] || [1])[0]; let p = arcoPts(v(10), v(20), v(40), a0, a1); if (!ccw) p = arcoPts(v(10), v(20), v(40), 360 - a1, 360 - a0).map(([x, y]) => [x, 2 * v(20) - y]).reverse(); r.push(...p); }
+        else if (ty === 3) { const R = Math.hypot(v(11), v(21)), rr = R * v(40), a = Math.atan2(v(21), v(11)); for (let q = 0; q <= 24; q++) { const t = (v(50) + (v(51) - v(50)) * q / 24) * Math.PI / 180, x = R * Math.cos(t), y = rr * Math.sin(t); r.push([v(10) + x * Math.cos(a) - y * Math.sin(a), v(20) + x * Math.sin(a) + y * Math.cos(a)]); } }
+        else (g[10] || []).forEach((x, q) => r.push([x, g[20][q]]));
+        if (T[i] && T[i][0] === 97) { i++; }
+      }
+      if (r.length > 2) rings.push(r);
+    }
+  }
+  return rings;
+}
+// dibujo vectorial (en coordenadas del modelo) de una lista de entidades; los bloques se abren
+function vectores(D, ents, M, padre, out, prof = 0) {
+  if (prof > 6) return out;
+  for (const e of ents) {
+    if (invisible(e) || !capaVisible(D, e)) continue;
+    const T = e.tipo, col = colorEnt(D, e, padre), lw = num(e, 370, -1), w = lw > 0 ? lw / 100 : 0;
+    const P = ps => ps.map(p => apl(M, p));
+    if (T === 'LINE') out.push({k: 'lin', pts: P([[num(e, 10), num(e, 20)], [num(e, 11), num(e, 21)]]), c: col, w});
+    else if (T === 'LWPOLYLINE') {
+      const xs = todos(e, 10), ys = todos(e, 20), bs = []; let k = -1; e.t.forEach(([c, v]) => { if (c === 10) { k++; bs[k] = 0; } else if (c === 42) bs[k] = +v; });
+      const cer = (num(e, 70) & 1) === 1, pts = conBulge(xs.map((x, q) => [+x, +ys[q], bs[q] || 0]), cer); if (cer && pts.length) pts.push(pts[0]);
+      const ancho = num(e, 43, 0) || num(e, 40, 0);
+      out.push({k: 'lin', pts: P(pts), c: col, w: ancho ? ancho * Math.hypot(M[0], M[1]) : w});
+    } else if (T === 'POLYLINE') {
+      const vs = (e.sub || []).map(v => [num(v, 10), num(v, 20), num(v, 42)]), cer = (num(e, 70) & 1) === 1, pts = conBulge(vs, cer); if (cer && pts.length) pts.push(pts[0]);
+      out.push({k: 'lin', pts: P(pts), c: col, w: num(e, 40, 0) * Math.hypot(M[0], M[1]) || w});
+    } else if (T === 'CIRCLE') out.push({k: 'lin', pts: P(arcoPts(num(e, 10), num(e, 20), num(e, 40), 0, 360, 36)), c: col, w});
+    else if (T === 'ARC') out.push({k: 'lin', pts: P(arcoPts(num(e, 10), num(e, 20), num(e, 40), num(e, 50), num(e, 51))), c: col, w});
+    else if (T === 'SOLID' || T === 'TRACE') { const q = [[num(e, 10), num(e, 20)], [num(e, 11), num(e, 21)], [num(e, 13), num(e, 23)], [num(e, 12), num(e, 22)]]; out.push({k: 'pol', rings: [P(q)], c: col}); }
+    else if (T === 'HATCH') { const rs = anillosHatch(e).map(P).filter(r => r.length > 2); if (rs.length) out.push({k: 'pol', rings: rs, c: col}); }
+    else if (T === 'SPLINE') { const xs = todos(e, 11).length ? todos(e, 11) : todos(e, 10), ys = todos(e, 11).length ? todos(e, 21) : todos(e, 20); out.push({k: 'lin', pts: P(xs.map((x, q) => [+x, +ys[q]])), c: col, w}); }
+    else if (T === 'TEXT' || T === 'ATTRIB' || T === 'MTEXT') {
+      let t = T === 'ATTRIB' ? textoAtr(e) : textoDe(e); if (!t || (T === 'ATTRIB' && (num(e, 70) & 1))) continue;
+      if (T === 'MTEXT') { const k101 = e.t.findIndex(p => p[0] === 101); if (k101 > 0) e.t = e.t.slice(0, k101); }   // sin el objeto incrustado (trae otros códigos 10 y 11)
+      const h = num(e, 40, 2.5), al72 = num(e, 72), al73 = num(e, 73), usa11 = T !== 'MTEXT' && (al72 || al73);
+      let p = usa11 ? [num(e, 11), num(e, 21)] : [num(e, 10), num(e, 20)];
+      const h0 = num(e, 40, 2.5);
+      let rot = T === 'MTEXT' ? num(e, 50) * 180 / Math.PI : num(e, 50);   // en MTEXT el giro va en radianes
+      if (T === 'MTEXT' && val(e, 11) !== undefined && !+val(e, 50)) rot = Math.atan2(num(e, 21), num(e, 11)) * 180 / Math.PI;
+      if (T === 'MTEXT' && num(e, 41) > 0) {   // el MTEXT se corta en renglones según el ancho de su recuadro
+        const max = Math.max(4, Math.floor(num(e, 41) / (h0 * 0.55)));
+        t = t.split('\n').flatMap(l => { const o = []; let c = ''; for (const w of l.split(' ')) { if (c && (c + ' ' + w).length > max) { o.push(c); c = w; } else c = c ? c + ' ' + w : w; } o.push(c); return o; }).join('\n');
+      }
+      let al = 'l', va = 'b';
+      if (T === 'MTEXT') { const at = num(e, 71, 1); al = ['l', 'c', 'r'][(at - 1) % 3]; va = ['t', 'm', 'b'][Math.floor((at - 1) / 3)]; }
+      else { al = {0: 'l', 1: 'c', 2: 'r', 4: 'c'}[al72] || 'l'; va = al72 === 4 ? 'm' : ({0: 'b', 1: 'b', 2: 'm', 3: 't'}[al73] || 'b'); }
+      const pp = apl(M, p), k = Math.hypot(M[0], M[1]), rotM = Math.atan2(M[1], M[0]) * 180 / Math.PI;
+      out.push({k: 'txt', x: pp[0], y: pp[1], txt: t, h: h * k, c: col, al, va, rot: rot + rotM});
+    } else if (T === 'INSERT' || T === 'DIMENSION') {
+      const b = D.blocks.get(val(e, 2)); if (!b) continue;
+      const N = T === 'DIMENSION' ? M : mult(M, matIns(e, b));
+      vectores(D, b.ents, N, col === '#000000' && num(e, 62, 256) === 256 ? padre : col, out, prof + 1);
+      if (T === 'INSERT') (e.sub || []).forEach(a => vectores(D, [a], M, col, out, prof + 1));
+    }
+  }
+  return out;
+}
+const POSTES = /SE[ÑN]AL 1 Y 2 POSTES/i;
+// grupos de dibujos al costado de la planilla -> láminas en planta, cada una en su lugar de la planilla
+function laminas(D, ents, x0, s, filas, rowH) {
+  const fuera = [];
+  for (const e of ents) {
+    if (e.tipo === 'VIEWPORT') continue;
+    const c = cajaEnt(D, e); if (!c) continue;
+    const cx = (c[0] + c[2]) / 2; if (c[2] - c[0] > 600 * s || c[3] - c[1] > 600 * s) continue;
+    if (cx > x0 - 5 * s && cx < x0 + 200 * s) continue;   // la planilla
+    if (Math.abs(cx - (x0 + 95 * s)) > 600 * s) continue;  // lejos: otra cosa
+    fuera.push({e, c});
+  }
+  // agrupar por cercanía
+  const g = fuera.map((_, i) => i), raiz = i => g[i] === i ? i : (g[i] = raiz(g[i])), m = 12 * s;
+  for (let i = 0; i < fuera.length; i++) for (let j = i + 1; j < fuera.length; j++) {
+    const a = fuera[i].c, b = fuera[j].c;
+    if (a[0] - m <= b[2] && b[0] - m <= a[2] && a[1] - m <= b[3] && b[1] - m <= a[3]) g[raiz(i)] = raiz(j);
+  }
+  const grupos = new Map(); fuera.forEach((o, i) => { const r = raiz(i); if (!grupos.has(r)) grupos.set(r, []); grupos.get(r).push(o); });
+  const out = [];
+  for (const gr of grupos.values()) {
+    if (gr.length < 12) continue;
+    const C = cajaPts(gr.flatMap(o => esquinas(o.c))); const bw = C[2] - C[0], bh = C[3] - C[1];
+    if (bw < 40 * s || bh < 60 * s) continue;
+    // de modelo a la hoja (mm): entra en el área de dibujo (190 x 244), centrado
+    const k = Math.min(1 / s, 188 / bw, 242 / bh), ox = 10 + (190 - bw * k) / 2, oy = 10 + (244 - bh * k) / 2;
+    const Mp = [k, 0, 0, -k, ox - C[0] * k, oy + C[3] * k];
+    const el = [];
+    for (const {e, c} of gr) {
+      if (e.tipo === 'INSERT') {
+        const n = val(e, 2, ''), ef = nombreEf(D, n), cx = (c[0] + c[2]) / 2, cy = (c[1] + c[3]) / 2, [px, py] = apl(Mp, [cx, cy]);
+        if (POSTES.test(ef)) { const st = estadoVis(D, n, ef); el.push({t: 'poste', x: +px.toFixed(2), y: +py.toFixed(2), n: st && /2/.test(st.nom) ? 2 : 1, rot: -num(e, 50), c: colorEnt(D, e)}); continue; }
+        const sn = senalDe(D, e);
+        if (sn && !sn.desconocida && sn.cod && sen0(sn.cod)) {
+          el.push({t: 'sen', x: +px.toFixed(2), y: +py.toFixed(2), tam: +(Math.max(c[2] - c[0], c[3] - c[1]) * k).toFixed(2), cod: sn.cod, val: sn.val || '', pic: sn.pic || null, lay: sn.lay, est: sn.est || '', ley: sn.ley || '', rot: 0, esp: false});
+          continue;
+        }
+      }
+      for (const v of vectores(D, [e], Mp, null, [])) {
+        if (v.k === 'lin') el.push({t: 'lin', pts: v.pts.map(p => p.map(q => +q.toFixed(2))), c: v.c, w: +(v.w * (v.w > 3 ? 1 : 1)).toFixed(2)});
+        else if (v.k === 'pol') el.push({t: 'pol', rings: v.rings.map(r => r.map(p => p.map(q => +q.toFixed(2)))), c: v.c});
+        else if (v.k === 'txt') el.push({t: 'txt', x: +v.x.toFixed(2), y: +v.y.toFixed(2), txt: v.txt, h: +v.h.toFixed(2), c: v.c, al: v.al, va: v.va, rot: +(-v.rot).toFixed(1)});
+      }
+    }
+    // los rellenos van abajo de las líneas, y estas abajo de textos y señales
+    const ord = {pol: 0, lin: 1, poste: 2, txt: 3, sen: 4};
+    el.sort((a, b) => ord[a.t] - ord[b.t]);
+    // lugar en la planilla: después de la última fila que está más arriba que la lámina
+    const arriba = filas.filter(f => f.y > C[3] - rowH * 0.3), prev = arriba.length ? arriba[arriba.length - 1] : null;
+    const kms = gr.filter(o => o.e.tipo === 'MTEXT' || o.e.tipo === 'TEXT').map(o => /(\d{1,3})[.,](\d{3})/.exec(textoDe(o.e))).filter(Boolean).map(m => +m[1] * 1000 + +m[2]);
+    const t = gr.map(o => o.e.tipo === 'MTEXT' || o.e.tipo === 'TEXT' ? textoDe(o.e) : '').join(' ');
+    const cods = el.filter(x => x.t === 'sen').map(x => x.cod + ' ' + (x.val || ''));
+    const nom = /escuela/i.test(t) || cods.some(c => /^(E-DE|P-32)/.test(c)) ? 'Escuela' : /puente|A°|arroyo/i.test(t) || cods.some(c => /^P-22|PUENTE/.test(c)) ? 'Puente angosto' : 'Lámina en planta';
+    out.push({nombre: nom, km: kms.length ? Math.min(...kms) : null, tras: prev ? prev.km : null, el, _y: C[3]});
+  }
+  return out.sort((a, b) => b._y - a._y).map(({_y, ...l}) => l);
+}
+const sen0 = cod => !window.APP || !window.APP.sen || window.APP.sen(cod).g !== 'X';
+
+window.IMPORTAR_DXF = {leer, leerDXF, _int: {estadoVis, nombreEf, espejada, cajaEnt, senalDe, puntos, cajaBloque}};
 })();
