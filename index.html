@@ -262,6 +262,11 @@ dialog::backdrop{background:#0008}
 <dialog id="dProy">
   <div class="mh"><h3 id="pTit">Proyecto</h3><button class="ghost" data-close>Cerrar</button></div>
   <div class="mb">
+    <div class="row" style="flex-wrap:wrap;gap:8px;margin-bottom:14px">
+      <button class="ghost" id="pNuevo">+ Nuevo proyecto</button>
+      <button class="ghost" id="pImp">⬆ Importar proyecto (.json)</button>
+      <input type="file" id="pImpF" accept=".json,application/json,application/octet-stream,*/*" hidden>
+    </div>
     <div class="two">
       <div><label class="l" for="pNom">Nombre corto (para la lista)</label><input type="text" id="pNom" placeholder="ej. 39 - 019k650 - 101k600 - 2026 - A"></div>
       <div><label class="l" for="pRuta">Ruta</label><input type="text" id="pRuta" placeholder="ej. 8"></div>
@@ -288,9 +293,6 @@ dialog::backdrop{background:#0008}
     <div class="hint">Los archivos exportados se llaman con la nomenclatura: Ruta - Inicio - Final - Año - Versión (ej. 39 - 019k650 - 101k600 - 2026 - A). Si escribís el nombre así, los datos se completan solos. El título de las láminas se arma solo: "39 - 019k650 - 101k600". Si ya hay una lámina en planta (la 00), dejá la primera en 1.</div>
     <button class="big" id="pOk">Guardar proyecto</button>
     <div class="row" style="margin-top:16px;flex-wrap:wrap">
-      <button class="ghost" id="pNuevo">+ Nuevo proyecto</button>
-      <button class="ghost" id="pImp">Importar respaldo (.json)</button>
-      <input type="file" id="pImpF" accept=".json,application/json" hidden>
       <button class="danger" id="pDel" style="margin-left:auto">Borrar proyecto</button>
     </div>
   </div>
