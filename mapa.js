@@ -24,6 +24,7 @@ function armar() {
   document.body.appendChild(d);
   const st = document.createElement('style');
   st.textContent = `.dmapa{width:98vw;max-width:98vw;height:96vh;max-height:96vh}.dmapa #mMapa{height:calc(96vh - 70px)}
+  .mpopsen{display:flex;justify-content:center;margin:2px 0 8px}.mpopsen svg{width:230px;height:auto;max-height:200px;max-width:65vw}
   .dmapa .mAviso{background:#fff3c4;color:#000;padding:8px 14px;font-weight:600}
   .dmapa{position:relative}#mYo[aria-pressed=true]{background:#1a73e8;color:#fff;border-color:#1a73e8}.mYoKm{position:absolute;left:12px;bottom:14px;z-index:1000;background:#1a73e8;color:#fff;font:700 15px system-ui;padding:8px 12px;border-radius:10px;box-shadow:0 2px 8px #0006;pointer-events:none}
   .mk{background:none;border:0}.mk svg{filter:drop-shadow(0 1px 2px #0008)}.mk b{position:absolute;left:100%;top:0;font:700 11px system-ui;background:#fff;color:#000;padding:0 3px;border-radius:3px;white-space:nowrap}
@@ -99,7 +100,8 @@ function dibujar(A) {
     const icon = L.divIcon({className: 'mk' + (aprox ? ' mkAprox' : ''), html: svg + `<b>${aprox ? '≈ ' : ''}${esc(A.rotulo(it))}</b>`, iconSize: [34, 34], iconAnchor: [17, 17]});
     const m = L.marker([+it.lat, +it.lon], {icon, draggable: true, title: `${it.prog || ''} ${it.cod}`}).addTo(capa);
     const filas = [['Km', it.prog + (it.kmMapa && it.kmMapa !== it.prog ? ` (mapa: ${it.kmMapa})` : '')], ['Lámina', it._lam ? ((A.proy().laminas || []).find(l => l.id === it._lam) || {}).nombre : ''], ['Lado', A.LADOS[it.lado]], ['Señal', it.cod + ' — ' + s.nom], ['Valor', it.cod === 'INF' ? '' : it.val], ['Texto', it.ley], ['Qué hacer', it.est], ['Medidas', it.med], ['Obs.', it.obs]].filter(r => r[1]);
-    m.bindPopup(() => `<div class="mpop"><table>${filas.map(([a, b]) => `<tr><td><b>${esc(a)}</b></td><td>${esc(b).replace(/\n/g, '<br>')}</td></tr>`).join('')}</table>
+    m.on('popupopen', ev => { const sv = ev.popup.getElement().querySelector('.mpopsen svg'); if (!sv) return; try { const b = sv.getBBox(), k = Math.max(b.width, b.height) * 0.04; sv.setAttribute('viewBox', `${b.x - k} ${b.y - k} ${b.width + 2 * k} ${b.height + 2 * k}`); sv.removeAttribute('height'); ev.popup.update(); } catch (e) {} });
+    m.bindPopup(() => `<div class="mpop"><div class="mpopsen">${A.svgSen(s, it.val, 150, A.espejo(false, s, it), A.picDe(it), it.lay, it.rot)}</div><table>${filas.map(([a, b]) => `<tr><td><b>${esc(a)}</b></td><td>${esc(b).replace(/\n/g, '<br>')}</td></tr>`).join('')}</table>
       <div class="row"><button data-ed="${esc(it.id)}">Editar</button>${pk ? '' : `<button data-km="${esc(it.id)}">Cambiar Km</button>`}<a href="https://www.google.com/maps/search/?api=1&query=${(+it.lat).toFixed(6)},${(+it.lon).toFixed(6)}" target="_blank" rel="noopener">Google Maps</a></div>
       <small style="color:#666">Arrastrá la señal para corregir su ubicación.</small></div>`);
     m.on('dragend', async () => { const q = m.getLatLng(); it.lat = +q.lat.toFixed(7); it.lon = +q.lng.toFixed(7); it.ubic = 'mapa'; A.save(); const antes = it.prog, t = it.cod === 'PK' ? false : await A.actualizarKm(it, true); if (t) { delete it.kmMano; delete it.kmMapa; } A.toast(t ? `Km ${antes || '—'} → ${t}` : 'Ubicación corregida (fuera del eje de la ruta: el Km no cambió)'); dibujar(A); });
