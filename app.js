@@ -62,7 +62,7 @@ function nombreDNV(p) {
 }
 // "19-120K500-145K300-2025-A ..." -> {ruta, desde, hasta, anio, ver}; null si no sigue la nomenclatura
 function leerNombre(s) {
-  const m = String(s || '').match(/(\d+[A-Za-z]?)\s*-\s*(\d+)\s*[Kk]\s*(\d{1,3})\s*-\s*(\d+)\s*[Kk]\s*(\d{1,3})\s*-\s*((?:19|20)\d\d)(?:\s*-\s*([A-Za-z]{1,2})(?![A-Za-z]))?/);
+  const m = String(s || '').match(/(\d+[A-Za-z]?)\s*-\s*(\d+)\s*[Kk]\s*(\d{1,3})\s*-\s*(\d+)\s*[Kk]\s*(\d{1,3})\s*-\s*(\d{4})(?:\s*-\s*([A-Za-z]{1,2})(?![A-Za-z]))?/);
   if (!m) return null;
   const k = (a, b) => a + '.' + b.padStart(3, '0');
   return {ruta: m[1], desde: k(m[2], m[3]), hasta: k(m[4], m[5]), anio: m[6], ver: (m[7] || 'A').toUpperCase()};
@@ -528,7 +528,7 @@ async function importarDXF(f) {
   const n = leerNombre(f.name.replace(/_/g, ' ')), p = nuevoProyecto();
   if (n) Object.assign(p, {ruta: n.ruta, desde: n.desde.replace('.', 'k'), hasta: n.hasta.replace('.', 'k'), ver: n.ver, fecha: n.anio + p.fecha.slice(4)});
   p.nombre = (n && nombreDNV(p)) || f.name.replace(/\.dxf$/i, '');
-  p.laminas = (r.laminas || []).map((l, i) => ({id: 'l' + Date.now().toString(36) + i, nombre: l.nombre, km: '', tras: l.tras || '', kmRef: l.km, el: l.el}));
+  p.laminas = (r.laminas || []).map((l, i) => ({id: 'l' + Date.now().toString(36) + i, nombre: l.nombre, km: l.tras ? '' : (l.antes || ''), tras: l.tras || '', kmRef: l.km, el: l.el}));
   p.items = r.items; p.importado = {archivo: f.name, fecha: new Date().toISOString(), desconocidas: r.desconocidas};
   save(); renderProys(); limpiar(false); $('#dProy').close();
   const nSen = r.items.filter(i => i.cod !== 'PK').length, nPk = r.items.length - nSen;

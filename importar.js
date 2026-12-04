@@ -196,10 +196,10 @@ const ESTADOS = {
   'CARRIL ADICIONAL': 'P-21e', 'CARRIL ADICONAL': 'P-21e', 'A XXXM CARRIL ADICIONAL': 'P-21e', 'PUENTE (SIN ESTRECHAMIENTO)': 'P-22b', 'ESTRECHAMIENTO DE CALZADA': ['P-21c', 'P-21d'],
   'ESTRECHAMIENTO DE CALZADA (CENTRAL)': 'P-21a', 'DOBLE CIRCULACION': 'P-25', 'CRUCE DE PEATONES': 'P-31', 'RESALTO': 'P-18', 'PASO DE GANADO': 'P-34',
   'PASO A NIVEL SIN BARRERA': 'P-39', 'PASO A NIVEL CON BARRERA': 'P-39b', 'COMIENZO DE CAMINO DIVIDIDO': 'P-41a', 'PASO DE CAMIONES': 'P-46', 'ZONA ESCOLAR': 'P-32',
-  'DIAS DE ESCUELA': 'E-DE', 'POLICIA': 'I-26', 'PARADA': 'I-24', 'PARADA (EN TECHO)': 'I-24', 'ESTACIONAMIENTO': 'I-12', 'SERVICIO MECANICO': 'I-14'
+  'DIAS DE ESCUELA': 'E-DE', 'POLICIA': 'I-26', 'CAMINERA': 'I-26', 'AEROPUERTO': 'I-21', 'PARADA': 'I-24', 'PARADA (EN TECHO)': 'I-24', 'ESTACIONAMIENTO': 'I-12', 'SERVICIO MECANICO': 'I-14'
 };
-const BLOQUES = {'VELETAS': 'VEL', 'NOADEL': 'R-7', 'NO AD BL': 'R-7', 'ESCNEW': 'E-DE', 'ESCFLE': 'P-32', 'PARE': 'R-1', 'CEDA': 'R-2'};
-const IGNORAR = /^(SEÑAL 1 Y 2 POSTES|SENAL 1 Y 2 POSTES|ROTULO|RÓTULO|DIMENSIONES- PANTALLAS|PREMARK|S|D|ETIQUETAS)$/i;
+const BLOQUES = {'PICTOVEL': 'R-19', 'VELETAS': 'VEL', 'NOADEL': 'R-7', 'NO AD BL': 'R-7', 'ESCNEW': 'E-DE', 'ESCFLE': 'P-32', 'PARE': 'R-1', 'CEDA': 'R-2'};
+const IGNORAR = /^(A\$C[0-9A-F]+|SEÑAL 1 Y 2 POSTES|SENAL 1 Y 2 POSTES|ROTULO|RÓTULO|DIMENSIONES- PANTALLAS|PREMARK|S|D|ETIQUETAS)$/i;
 const MEDIDA = /^\s*(\d+[.,]\d+)\s*[xX×]\s*(\d+[.,]\d+)\s*$/;
 const medNorm = t => { const m = MEDIDA.exec(t); return m ? `${(+m[1].replace(',', '.')).toFixed(2)} x ${(+m[2].replace(',', '.')).toFixed(2)}` : ''; };
 
@@ -236,6 +236,17 @@ function senalDe(D, e) {
     const dest = tx.filter(t => SIN(t.tag) === 'DESTINO').map(t => t.txt), km = tx.filter(t => SIN(t.tag) === 'KM').map(t => t.txt);
     return de('INF', {lay: {dis: confirmacion(dest.map((d, i) => [d, km[i] || '']), RUTA_PROY)}, med: '2.40 x 1.20', est: retirar});
   }
+  // rotonda (2.40 x 2.40 verde): un destino arriba, otro a cada lado, la rotonda al medio
+  if (/INFORMATIVA - ROTONDA/.test(efU)) {
+    const d = [at('LOCALIDAD-1'), at('LOCALIDAD-2'), at('LOCALIDAD-3')].map(t => /^localidad \d$/i.test(t) ? '' : t);
+    const el = [{t: 'circ', x: 0, y: 0.25, r: 0.32, franjas: false}, {t: 'tr', pts: [[0, 1.05], [0, 0.6]], w: 0.12, punta: false}];
+    if (d[0]) el.push({t: 'tr', pts: [[0, -0.07], [0, -0.55]], w: 0.12, punta: true}, {t: 'txt', txt: d[0], x: 0, y: -0.85, h: 0.15});
+    if (d[1]) el.push({t: 'tr', pts: [[-0.32, 0.25], [-0.75, 0.25]], w: 0.12, punta: true}, {t: 'txt', txt: d[1], x: -0.6, y: -0.15, h: 0.13});
+    if (d[2]) el.push({t: 'tr', pts: [[0.32, 0.25], [0.75, 0.25]], w: 0.12, punta: true}, {t: 'txt', txt: d[2], x: 0.6, y: -0.15, h: 0.13});
+    return de('INF', {lay: {dis: {fondo: {color: 'verde', forma: 'rect', w: 2.4, h: 2.4}, el}}, med: '2.40 x 2.40', est: retirar});
+  }
+  // velocidad controlada con la localidad (pantalla blanca)
+  if (/VELOCIDAD CONTROLADA/.test(efU)) return de('R-00', {val: 'VELOCIDAD\nCONTROLADA\n' + (at('LOCALIDAD-VC') || ''), med: '2.40 x 1.20', est: retirar});
   if (/LOCALIDAD/.test(efU)) {
     const r = at('R'), km = at('KM-000') || at('KM');
     const extra = r ? [{t: 'g', cod: 'RUTERO', x: -0.55, y: 0.2, tam: 0.28, rot: 0, lbl: r}] : [];
@@ -642,8 +653,11 @@ function laminas(D, ents, x0, s, filas, rowH, sinPlanilla = false) {
     const kms = gr.filter(o => o.e.tipo === 'MTEXT' || o.e.tipo === 'TEXT').map(o => /(\d{1,3})[.,](\d{3})/.exec(textoDe(o.e))).filter(Boolean).map(m => +m[1] * 1000 + +m[2]);
     const t = gr.map(o => o.e.tipo === 'MTEXT' || o.e.tipo === 'TEXT' ? textoDe(o.e) : '').join(' ');
     const cods = el.filter(x => x.t === 'sen').map(x => x.cod + ' ' + (x.val || ''));
-    const nom = cods.some(c => /CARRIL ADICIONAL/.test(c)) ? 'Carril adicional (tercer carril)' : /escuela/i.test(t) || cods.some(c => /^(E-DE|P-32)/.test(c)) ? 'Escuela' : /puente|A°|arroyo/i.test(t) || cods.some(c => /^P-22|PUENTE/.test(c)) ? 'Puente angosto' : 'Lámina en planta';
-    out.push({nombre: nom, km: kms.length ? Math.min(...kms) : null, tras: prev ? prev.km : null, el, _y: C[3]});
+    const titulo = (t.match(/(ESQUEMA[^\n]{0,30}|L[ÁA]MINA TIPO[^\n]{0,30})/i) || [])[1];
+    const nom = titulo ? titulo.replace(/\s+-\s+A4.*$/i, '').trim() : cods.some(c => /CARRIL ADICIONAL/.test(c)) ? 'Carril adicional (tercer carril)' : /escuela/i.test(t) || cods.some(c => /^(E-DE|P-32)/.test(c)) ? 'Escuela' : /puente|A°|arroyo/i.test(t) || cods.some(c => /^P-22|PUENTE/.test(c)) ? 'Puente angosto' : 'Lámina en planta';
+    // más arriba que toda la planilla: va al principio (antes de la primera fila)
+    const primera = !prev && filas.length ? filas[0].km : null;
+    out.push({nombre: nom, km: kms.length ? Math.min(...kms) : null, tras: prev ? prev.km : null, antes: primera, el, _y: C[3]});
   }
   return out.sort((a, b) => b._y - a._y).map(({_y, ...l}) => l);
 }
