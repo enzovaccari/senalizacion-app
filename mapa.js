@@ -95,13 +95,13 @@ function dibujar(A) {
   const T = window.APP.todasSenales(p);
   T.filter(tieneGps).forEach(it => {
     const s = A.sen(it.cod), pk = it.cod === 'PK';
-    const svg = A.svgSen(s, it.val, 34, A.espejo(false, s, it), A.picDe(it), it.lay, it.rot);
+    const svg = A.svgSen(s, it.val, 34, A.espejo(false, s, it), A.picDe(it), window.APP.layDe(it), it.rot);
     const aprox = it.ubic === 'km';   // ubicada por su progresiva (aproximada): se ve más clara hasta que la confirmen
     const icon = L.divIcon({className: 'mk' + (aprox ? ' mkAprox' : ''), html: svg + `<b>${aprox ? '≈ ' : ''}${esc(A.rotulo(it))}</b>`, iconSize: [34, 34], iconAnchor: [17, 17]});
     const m = L.marker([+it.lat, +it.lon], {icon, draggable: true, title: `${it.prog || ''} ${it.cod}`}).addTo(capa);
     const filas = [['Km', it.prog + (it.kmMapa && it.kmMapa !== it.prog ? ` (mapa: ${it.kmMapa})` : '')], ['Lámina', it._lam ? ((A.proy().laminas || []).find(l => l.id === it._lam) || {}).nombre : ''], ['Lado', A.LADOS[it.lado]], ['Señal', it.cod + ' — ' + s.nom], ['Valor', it.cod === 'INF' ? '' : it.val], ['Texto', it.ley], ['Qué hacer', it.est], ['Medidas', it.med], ['Obs.', it.obs]].filter(r => r[1]);
     m.on('popupopen', ev => { const sv = ev.popup.getElement().querySelector('.mpopsen svg'); if (!sv) return; try { const b = sv.getBBox(), k = Math.max(b.width, b.height) * 0.04; sv.setAttribute('viewBox', `${b.x - k} ${b.y - k} ${b.width + 2 * k} ${b.height + 2 * k}`); sv.removeAttribute('height'); ev.popup.update(); } catch (e) {} });
-    m.bindPopup(() => `<div class="mpop"><div class="mpopsen">${A.svgSen(s, it.val, 150, A.espejo(false, s, it), A.picDe(it), it.lay, it.rot)}</div><table>${filas.map(([a, b]) => `<tr><td><b>${esc(a)}</b></td><td>${esc(b).replace(/\n/g, '<br>')}</td></tr>`).join('')}</table>
+    m.bindPopup(() => `<div class="mpop"><div class="mpopsen">${A.svgSen(s, it.val, 150, A.espejo(false, s, it), A.picDe(it), window.APP.layDe(it), it.rot)}</div><table>${filas.map(([a, b]) => `<tr><td><b>${esc(a)}</b></td><td>${esc(b).replace(/\n/g, '<br>')}</td></tr>`).join('')}</table>
       <div class="row"><button data-ed="${esc(it.id)}">Editar</button>${pk ? '' : `<button data-km="${esc(it.id)}">Cambiar Km</button>`}<a href="https://www.google.com/maps/search/?api=1&query=${(+it.lat).toFixed(6)},${(+it.lon).toFixed(6)}" target="_blank" rel="noopener">Google Maps</a></div>
       <small style="color:#666">Arrastrá la señal para corregir su ubicación.</small></div>`);
     m.on('dragend', async () => { const q = m.getLatLng(); it.lat = +q.lat.toFixed(7); it.lon = +q.lng.toFixed(7); it.ubic = 'mapa'; A.save(); const antes = it.prog, t = it.cod === 'PK' ? false : await A.actualizarKm(it, true); if (t) { delete it.kmMano; delete it.kmMapa; } A.toast(t ? `Km ${antes || '—'} → ${t}` : 'Ubicación corregida (fuera del eje de la ruta: el Km no cambió)'); dibujar(A); });

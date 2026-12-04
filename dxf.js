@@ -104,9 +104,9 @@ window.exportarDXF = async function (geo = null) {
   const hash = s => { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36).toUpperCase(); };
   const informativa = (c, sc, rot, P) => {
     const dis = c.it.lay && c.it.lay.dis; if (!dis || !dis.fondo) return;
-    const INF = window.INF, f = dis.fondo, K = INF.escala(f), tc = INF.colorTexto(f);
-    const fb = 'INF_FONDO_' + hash(JSON.stringify(f));
-    if (!used.has(fb)) used.set(fb, {cod: fb, _prims: INF.primsFondo(f, K)});
+    const INF = window.INF, R = c.it.est === 'R', f = dis.fondo, K = INF.escala(f), tc = INF.colorTexto(f), G = P2 => R ? window.DIBUJO.agrisar(P2) : P2;
+    const fb = 'INF_FONDO_' + hash(JSON.stringify(f)) + (R ? '_R' : '');
+    if (!used.has(fb)) used.set(fb, {cod: fb, _prims: G(INF.primsFondo(f, K))});
     const [fx, fy] = P(0, 0);
     ent('INSERT', 'INF_FONDO', [['2', fb], ['10', OX + fx], ['20', Y(fy)], ['30', 0], ['41', sc], ['42', sc], ['43', sc], ['50', f3(-rot)]]);
     dis.el.forEach(e => {
@@ -117,16 +117,16 @@ window.exportarDXF = async function (geo = null) {
         return;
       }
       if (e.t === 'tr' || e.t === 'circ' || e.t === 'ln') {
-        const nb = 'INF_' + ({tr: 'TRAZO_', circ: 'ROTONDA_', ln: 'RAYA_'}[e.t]) + hash(JSON.stringify([e, tc, K]));
-        if (!used.has(nb)) used.set(nb, {cod: nb, _prims: INF.primsElemento(e, f, K)});
+        const nb = 'INF_' + ({tr: 'TRAZO_', circ: 'ROTONDA_', ln: 'RAYA_'}[e.t]) + hash(JSON.stringify([e, tc, K])) + (R ? '_R' : '');
+        if (!used.has(nb)) used.set(nb, {cod: nb, _prims: G(INF.primsElemento(e, f, K))});
         ent('INSERT', 'INF_ELEMENTOS', [['2', nb], ['10', OX + fx], ['20', Y(fy)], ['30', 0], ['41', sc], ['42', sc], ['43', sc], ['50', f3(-rot)]]);
         return;
       }
       const L = INF.LIB[e.cod]; if (!L) return;
       // bloque del elemento en sus unidades de catálogo (lado mayor 100), con los colores que le tocan sobre este fondo
       const base = {...e, x: 0, y: 0, tam: 100, rot: 0, esp: false, lbl: ''};
-      const nb = bname('INF_' + e.cod + (L.auto ? (tc === '#000000' ? '_N' : '_B') + (INF.conCaja(e) ? 'C' : '') : ''));
-      if (!used.has(nb)) used.set(nb, {cod: nb, _prims: INF.primsElemento(base, f, 1)});
+      const nb = bname('INF_' + e.cod + (L.auto ? (tc === '#000000' ? '_N' : '_B') + (INF.conCaja(e) ? 'C' : '') : '') + (R ? '_R' : ''));
+      if (!used.has(nb)) used.set(nb, {cod: nb, _prims: G(INF.primsElemento(base, f, 1))});
       const k = sc * (e.tam || 0.3) * K / 100, [ex, ey] = P(e.x * K, e.y * K);
       ent('INSERT', 'INF_ELEMENTOS', [['2', nb], ['10', OX + ex], ['20', Y(ey)], ['30', 0], ['41', (e.esp ? -1 : 1) * k], ['42', k], ['43', k], ['50', f3(-er)]]);
       if (L.lbl && e.lbl) {
@@ -144,18 +144,18 @@ window.exportarDXF = async function (geo = null) {
       const P = (dx, dy) => [cx + (dx * ca - dy * sa) * sc, cy + (dx * sa + dy * ca) * sc];   // punto del dibujo -> lámina
       const sx = c.m ? -1 : 1;
       if (c.s.cod === 'INF') { informativa(c, sc, rot, P); if (c.it.est && !geo) TX(c.vx + c.vw + 0.4, c.vy + 1.2, 2.6, c.it.est, 'l', 'LETRAS', 1); return; }
-      const bn = bname(c.s.cod); if (!used.has(bn)) used.set(bn, c.s);
+      const R = c.it.est === 'R', bn = bname(c.s.cod) + (R ? '_RETIRAR' : ''); if (!used.has(bn)) used.set(bn, R ? {...c.s, _gris: true} : c.s);
       ent('INSERT', 'SENALES', [['2', bn], ['10', OX + cx], ['20', Y(cy)], ['30', 0], ['41', sx * sc], ['42', sc], ['43', sc], ['50', f3(-rot)]]);
       if (c.s.d) {
         // señales del catálogo DNV: número, texto y pictograma van encima del bloque
         const ex = extras(c.s, c.it.val, c.pic, c.it.lay);
         if (ex.pic) {
-          const pb = bname(ex.pic.s.cod); if (!used.has(pb)) used.set(pb, {...ex.pic.s, _esp: false});
+          const pb = bname(ex.pic.s.cod) + (R ? '_RETIRAR' : ''); if (!used.has(pb)) used.set(pb, {...ex.pic.s, _esp: false, _gris: R});
           const psx = ex.pic.s._esp ? -sx : sx;
           const k = sc * ex.pic.k, [px, py] = P(sx * ex.pic.dx, ex.pic.dy);
           ent('INSERT', 'SENALES', [['2', pb], ['10', OX + px], ['20', Y(py)], ['30', 0], ['41', psx * k], ['42', k], ['43', k], ['50', f3(-rot)]]);
         }
-        ex.textos.forEach(t => { const [tx, ty] = P(sx * t.x, t.y); TX(tx, ty, t.s * 0.72 * sc, t.txt, 'c', 'VALOR', aci(t.c || '#111111'), estilo(t.f, t.b), rot); });
+        ex.textos.forEach(t => { const [tx, ty] = P(sx * t.x, t.y); TX(tx, ty, t.s * 0.72 * sc, t.txt, 'c', 'VALOR', aci(R ? window.DIBUJO.gris(t.c || '#111111') : (t.c || '#111111')), estilo(t.f, t.b), rot); });
       }
       if (conValor) {
         const v = c.it.val.split('\n')[0], S = 104 * sc;

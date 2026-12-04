@@ -68,6 +68,8 @@ function leerNombre(s) {
   return {ruta: m[1], desde: k(m[2], m[3]), hasta: k(m[4], m[5]), anio: m[6], ver: (m[7] || 'A').toUpperCase()};
 }
 const sigVer = v => { v = (v || 'A').toUpperCase(); return v === 'Z' ? 'AA' : v.slice(0, -1) + String.fromCharCode(v.slice(-1).charCodeAt(0) + 1); };
+// dibujo de la señal: si se retira (letra R) va en gris
+const layDe = it => it && it.est === 'R' ? {...(it.lay || {}), gris: true} : it && it.lay;
 const itemNum = it => it.cod === 'PK' ? (it.prog ? progNum(it.prog) : (+it.val || 0) * 1000) - 0.5 : progNum(it.prog);
 
 /* ---------- dibujo de señales: ver dibujos.js ---------- */
@@ -141,7 +143,7 @@ function renderTabla() {
   const tb = $('#tabla tbody');
   if (!p.items.length) { tb.innerHTML = `<tr><td colspan="6" class="empty"><b>Todavía no hay señales</b>Cargá la primera con el formulario. Se ordenan solas por Km.</td></tr>`; return; }
   const cell = arr => `<div class="cell">${arr.map(({it, mir}) => { const s = sen(it.cod); const m = espejo(mir, s, it);
-    return `<span class="sg${F.edit === it.id ? ' ed' : ''}" data-id="${esc(it.id)}" title="${esc(it.cod + ' ' + s.nom)}">${svgSen(s, it.val, 44, m, picDe(it), it.lay, it.rot)}${it.est ? `<span class="lt" title="${esc(letDesc(it.est))}">${esc(it.est)}</span>` : ''}${it.ley ? `<span class="cap">${esc(it.ley)}</span>` : ''}${it.fotos && it.fotos.length ? '📷' : ''}</span>`; }).join('')}</div>`;
+    return `<span class="sg${F.edit === it.id ? ' ed' : ''}" data-id="${esc(it.id)}" title="${esc(it.cod + ' ' + s.nom)}">${svgSen(s, it.val, 44, m, picDe(it), layDe(it), it.rot)}${it.est ? `<span class="lt" title="${esc(letDesc(it.est))}">${esc(it.est)}</span>` : ''}${it.ley ? `<span class="cap">${esc(it.ley)}</span>` : ''}${it.fotos && it.fotos.length ? '📷' : ''}</span>`; }).join('')}</div>`;
   // láminas en planta intercaladas en su lugar (como van a salir en el PDF)
   const L = window.LAM ? (p.laminas || []).slice().sort((x, y) => window.LAM.orden(x) - window.LAM.orden(y)) : []; let li = 0;
   // la lámina se desglosa en la planilla: una fila por Km con sus señales (en el PDF y el CAD sale como lámina en planta)
@@ -149,7 +151,7 @@ function renderTabla() {
     const ss = l.el.filter(e => e.t === 'sen' && !e.demarcacion), grupos = new Map();   // la demarcación sobre el pavimento no va en la planilla
     ss.forEach(e => { const k = e.prog ? (e.kmAuto && !e.lat ? '≈ ' : '') + e.prog : '—'; if (!grupos.has(k)) grupos.set(k, {prog: k, LI: [], I: [], D: [], LD: [], obs: []}); const g = grupos.get(k), ld = e.lado || 'D'; (g[ld] || g.D).push({it: e, mir: ld === 'D' || ld === 'LD'}); if (e.med) g.obs.push(e.med); if (e.ley) g.obs.push(e.ley.replace(/\n/g, ' ')); });
     const gs = [...grupos.values()].sort((x, y) => (progNum(x.prog.replace('≈ ', '')) || 1e12) - (progNum(y.prog.replace('≈ ', '')) || 1e12));
-    const celda = arr => `<div class="cell">${arr.map(({it, mir}) => { const s = sen(it.cod); return `<span class="sg" data-lam="${esc(l.id)}" title="${esc(it.cod + ' ' + s.nom)}">${svgSen(s, it.val, 44, espejo(mir, s, it), picDe(it), it.lay, it.rot)}${it.est ? `<span class="lt">${esc(it.est)}</span>` : ''}</span>`; }).join('')}</div>`;
+    const celda = arr => `<div class="cell">${arr.map(({it, mir}) => { const s = sen(it.cod); return `<span class="sg" data-lam="${esc(l.id)}" title="${esc(it.cod + ' ' + s.nom)}">${svgSen(s, it.val, 44, espejo(mir, s, it), picDe(it), layDe(it), it.rot)}${it.est ? `<span class="lt">${esc(it.est)}</span>` : ''}</span>`; }).join('')}</div>`;
     return `<tr class="lamrow"><td colspan="6"><button class="lamb" data-lam="${esc(l.id)}"><span class="lamth" style="font-size:34px;text-align:center">📐</span><span><b>📐 Lámina en planta: ${esc(l.nombre)}</b><small>${ss.length} señales · en el PDF y el CAD va como lámina · tocá para verla y editarla</small></span></button></td></tr>`
       + gs.map(g => `<tr class="lamsen"><td class="km">${esc(g.prog)}</td><td class="c">${celda(g.LI)}</td><td class="izq">${celda(g.I)}</td><td>${celda(g.D)}</td><td class="c">${celda(g.LD)}</td><td class="meta">${esc(g.obs.join(' · '))}</td></tr>`).join('');
   };
@@ -166,7 +168,7 @@ function renderSel() {
   const puede = puedeEspejar(s, F.pic); if (!puede) F.esp = false;
   $('#btnEsp').style.display = puede ? '' : 'none';
   $('#btnEsp').textContent = s.pl ? '⇋ Espejar pictograma' : '⇋ Espejar';
-  b.innerHTML = svgSen(s, $('#inVal').value, 60, F.esp && !s.pl, picDe({cod: s.cod, pic: F.pic, esp: F.esp}), s.cod === 'INF' && F.dis ? {dis: F.dis} : null, F.rot) + `<span><b>${esc(s.cod)}</b>${esc(s.nom)}${s.med ? `<small style="display:block;color:var(--mute)">${esc(s.med)}</small>` : ''}</span>`;
+  b.innerHTML = svgSen(s, $('#inVal').value, 60, F.esp && !s.pl, picDe({cod: s.cod, pic: F.pic, esp: F.esp}), F.est === 'R' ? {...(s.cod === 'INF' && F.dis ? {dis: F.dis} : {}), gris: true} : s.cod === 'INF' && F.dis ? {dis: F.dis} : null, F.rot) + `<span><b>${esc(s.cod)}</b>${esc(s.nom)}${s.med ? `<small style="display:block;color:var(--mute)">${esc(s.med)}</small>` : ''}</span>`;
   $('#lblVal').textContent = s.cod === 'PK' ? 'Número de PK' : s.cod === 'VEL' ? 'Cantidad (va en el texto)' : s.cod === 'P-AM' ? 'Altura (ej. 4.20 m)' : s.var === 'num' ? 'Número / valor en la señal' : s.pl ? 'Texto en la señal (una o varias líneas)' : 'Valor en la señal';
   $('#picRow').style.display = s.pl ? '' : 'none';
   $('#infRow').style.display = s.cod === 'INF' ? '' : 'none';
@@ -613,7 +615,7 @@ function layoutCelda(arr, col, y) {
   const capNec = conCap ? Math.max(...arr[0].it.ley.split('\n').slice(0, 3).map(l => l.length)) * 0.62 * 2.2 + 2.5 : 0;
   const anchoUtil = (conCap ? Math.max(w * 0.35, Math.min(w * 0.55, w - 2 * capNec)) : w - 2) - gap * (n - 1);
   const L = arr.map(({it, mir}) => {
-    const s = sen(it.cod), m = espejo(mir, s, it), pic = picDe(it), rot = normRot(it.rot), b = caja(s, it.val, m, pic, it.lay, rot);
+    const s = sen(it.cod), m = espejo(mir, s, it), pic = picDe(it), rot = normRot(it.rot), b = caja(s, it.val, m, pic, layDe(it), rot);
     const extra = it.est ? 2.2 + 0.4 * it.est.length : 0;      // lugar para la letra de acción
     return {s, it, m, pic, rot, b, extra, k: Math.min(hMax / b.h, anchoUtil / b.w)};
   });
@@ -667,7 +669,7 @@ $('#xPdf').onclick = async () => {
       if (r.pk) { T(G.x0 + 6, mid + 1, 3.6, 'PK ' + r.pk.val, 'l', false, '#1a3fd6'); if (r.pk.est) T(G.x0 + 17, mid - 2.5, 3, r.pk.est, 'l'); if (r.pk.obs) T(G.cols[5] + 2, mid, 2.8, r.pk.obs, 'l'); return; }
       T(G.x0 + 4, mid, 3.4, r.prog, 'l');
       [['LI', 1], ['I', 2], ['D', 3], ['LD', 4]].forEach(([k, col]) => layoutCelda(r[k], col, y).forEach(c => {
-        doc.addImage(pngSen(c.s, c.it.val, c.m, c.pic, c.it.lay, c.rot), 'PNG', c.x, c.y, c.sz, c.sz, undefined, 'FAST');
+        doc.addImage(pngSen(c.s, c.it.val, c.m, c.pic, layDe(c.it), c.rot), 'PNG', c.x, c.y, c.sz, c.sz, undefined, 'FAST');
         if (c.it.est) T(c.vx + c.vw + 0.4, c.vy + 1.2, 2.6, c.it.est, 'l');
         if (c.cap) { const ls = c.it.ley.split('\n').slice(0, 3); ls.forEach((l, k) => T(c.cap.x, mid + (k - (ls.length - 1) / 2) * c.cap.h * 1.25, c.cap.h, l, c.cap.al)); }
       }));
@@ -718,7 +720,7 @@ function zip(archivos) {
 }
 async function icono(it) {
   // dibujo de la señal achicado a 96 px, como en la planilla (girado y con su pictograma)
-  const s = sen(it.cod), img = new Image(); img.src = pngSen(s, it.val, espejo(false, s, it), picDe(it), it.lay, normRot(it.rot));
+  const s = sen(it.cod), img = new Image(); img.src = pngSen(s, it.val, espejo(false, s, it), picDe(it), layDe(it), normRot(it.rot));
   await img.decode();
   const cv = document.createElement('canvas'); cv.width = cv.height = 96; cv.getContext('2d').drawImage(img, 0, 0, 96, 96);
   const b = await new Promise(r => cv.toBlob(r, 'image/png')); return new Uint8Array(await b.arrayBuffer());
@@ -772,7 +774,7 @@ $('#xKmz').onclick = async () => {
   try { await document.fonts.load('20px DNV'); } catch (e) {}
   const archivos = [], estilos = new Map();
   for (const it of con) {
-    const k = it.cod + '|' + (it.val || '') + '|' + (it.pic || '') + '|' + (it.rot || 0) + '|' + (it.esp ? 1 : 0) + '|' + (it.lay ? JSON.stringify(it.lay) : '');
+    const k = it.cod + '|' + (it.val || '') + '|' + (it.pic || '') + '|' + (it.rot || 0) + '|' + (it.esp ? 1 : 0) + '|' + (it.lay ? JSON.stringify(it.lay) : '') + (it.est === 'R' ? '|R' : '');
     if (!estilos.has(k)) { const n = 'i' + estilos.size; estilos.set(k, n); archivos.push(['iconos/' + n + '.png', await icono(it)]); }
     it._est = estilos.get(k);
   }
@@ -912,9 +914,9 @@ if (navigator.storage && navigator.storage.persist) navigator.storage.persist().
 window.__app = {DB, progNum, filas, proy, save, renderTabla};
 // una señal sola (para el CAD georreferenciado): centrada en (0, 0) y con su lado mayor de S unidades
 function celdaSuelta(it, S) {
-  const s = sen(it.cod), m = espejo(it.lado === 'D' || it.lado === 'LD', s, it), pic = picDe(it), rot = normRot(it.rot), b = caja(s, it.val, m, pic, it.lay, rot);
+  const s = sen(it.cod), m = espejo(it.lado === 'D' || it.lado === 'LD', s, it), pic = picDe(it), rot = normRot(it.rot), b = caja(s, it.val, m, pic, layDe(it), rot);
   const k = S / Math.max(b.w, b.h), vw = b.w * k, vh = b.h * k, vx = -vw / 2, vy = -vh / 2;
   return {s, it, m, rot, k, cx: vx - b.x0 * k, cy: vy - b.y0 * k, vx, vy, vw, vh, cap: null, pic};
 }
-window.APP = {todasSenales, catalogoLista, leerNombre, nombreDNV, kmDe, proy, paginar, layoutCelda, cajaRotulo, G, HEADS, nomArch, entregar, celdaSuelta, rotuloMapa, sen, LADOS, toast};
+window.APP = {layDe, todasSenales, catalogoLista, leerNombre, nombreDNV, kmDe, proy, paginar, layoutCelda, cajaRotulo, G, HEADS, nomArch, entregar, celdaSuelta, rotuloMapa, sen, LADOS, toast};
 }

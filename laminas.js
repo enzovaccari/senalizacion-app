@@ -17,7 +17,7 @@ const A = () => window.APP;
 const AREA = {x0: 10, y0: 10, x1: 200, y1: 254};   // área de dibujo (arriba del rótulo)
 
 /* ---------- primitivas de dibujo de cada elemento ---------- */
-function itDe(e) { return {cod: e.cod, val: e.val || '', pic: e.pic || null, lay: e.lay, rot: e.rot || 0, esp: !!e.esp, lado: 'I', ley: '', est: ''}; }
+function itDe(e) { return {cod: e.cod, val: e.val || '', pic: e.pic || null, lay: e.est === 'R' ? {...(e.lay || {}), gris: true} : e.lay, rot: e.rot || 0, esp: !!e.esp, lado: 'I', ley: '', est: ''}; }
 // caja de imagen de una señal (para PNG): centro del dibujo en (e.x, e.y)
 function cajaSen(e) {
   const c = A().celdaSuelta(itDe(e), e.tam || 12), S = window.DIBUJO.SPAN(e.rot || 0), sz = S * c.k;
@@ -67,7 +67,7 @@ function mover(e, dx, dy) {
 /* ---------- SVG ---------- */
 const pngCache = new Map();
 function png(e) {
-  const k = JSON.stringify([e.cod, e.val, e.pic, e.lay, e.rot, e.esp]);
+  const k = JSON.stringify([e.cod, e.val, e.pic, e.lay, e.rot, e.esp, e.est === 'R']);
   if (!pngCache.has(k)) { const s = A().sen(e.cod), it = itDe(e); pngCache.set(k, window.DIBUJO.pngSen(s, it.val, false, it.pic ? {...A().sen(it.pic), _esp: it.esp} : null, it.lay, it.rot)); if (pngCache.size > 300) pngCache.delete(pngCache.keys().next().value); }
   return pngCache.get(k);
 }

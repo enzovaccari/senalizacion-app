@@ -49,7 +49,7 @@ const ZONA = {'P-00': [56, 56], 'P-00b': [56, 56], 'R-19': [58, 58], 'E-PA': [88
 // partes variables que se dibujan encima del dibujo base: número, texto en varias líneas y pictograma chico
 function extras(s, val, picS, lay) {
   const out = {textos: [], pic: null};
-  if (lay) {
+  if (lay && (lay.txts || lay.pic)) {
     // ubicación, tamaño, fuente y color elegidos a mano en el editor
     (lay.txts || []).forEach(t => {
       const ls = String(t.t || '').split('\n');
@@ -163,7 +163,19 @@ function picto(cod, P, C) {
   L[cod](); return true;
 }
 
+// señal a retirar (letra R): los colores pasan a gris; quedan el blanco y el negro (textos y pictogramas)
+function gris(c) {
+  const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(String(c || '')); if (!m) return c;
+  const [r, g, b] = [m[1], m[2], m[3]].map(h => parseInt(h, 16)), l = (0.299 * r + 0.587 * g + 0.114 * b) / 255, sat = Math.max(r, g, b) - Math.min(r, g, b);
+  if (sat < 40 && (l > 0.85 || l < 0.25)) return c;   // blanco o negro: se queda
+  return '#9a9a9a';
+}
+function agrisar(P) { return P.map(p => ({...p, fill: p.fill && p.fill !== 'none' ? gris(p.fill) : p.fill, stroke: p.stroke ? gris(p.stroke) : p.stroke})); }
 function prims(s, val, mirror, picS, soloBase, lay) {
+  const P = prims0(s, val, mirror, picS, soloBase, lay);
+  return (lay && lay.gris) || s._gris ? agrisar(P) : P;
+}
+function prims0(s, val, mirror, picS, soloBase, lay) {
   if (s._prims) return s._prims.map(p => ({...p}));          // dibujo ya armado (partes de informativas en el CAD)
   if (s.cod === 'INF') return window.INF ? window.INF.prims(lay && lay.dis) : [];   // señal informativa diseñada en el editor
   if (s.d) {
@@ -313,5 +325,5 @@ function caja(s, val, mirror, picS, lay, rot = 0) {
   const H = SPAN(rot) / 2; x0 = Math.max(x0, -H); y0 = Math.max(y0, -H); x1 = Math.min(x1, H); y1 = Math.min(y1, H);
   const r = {x0, y0, x1, y1, w: x1 - x0, h: y1 - y0}; cajaCache.set(k, r); return r;
 }
-window.DIBUJO = {COL, ACI, prims, flecha, svgSen, pngSen, extras, FUENTES, caja, SPAN, svgDe};
+window.DIBUJO = {gris, agrisar, COL, ACI, prims, flecha, svgSen, pngSen, extras, FUENTES, caja, SPAN, svgDe};
 })();
