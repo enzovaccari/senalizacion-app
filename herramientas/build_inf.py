@@ -29,6 +29,8 @@ for cod, it in D['lib'].items():
             if c in cnt and x['t'] == 'F': cnt[c] += sum(abs(sum(p[0] * q[1] - q[0] * p[1] for p, q in zip(r, r[1:] + r[:1]))) / 2 for r in x['r'])
             elif c in cnt: cnt[c] += 0.01
         e['auto'] = 'n' if cnt['#000000'] >= cnt['#ffffff'] else 'b'
+        # pictogramas: si tienen algo en negro, el dibujo es negro (el blanco son detalles adentro)
+        if it['tipo'] == 'pic' and any(x['c'].lower() == '#000000' for x in it['items']): e['auto'] = 'n'
     if it.get('lbl'): e['lbl'] = it['lbl']
     lib[cod] = e
 pl = list(D['plantillas'])   # todas, también los fondos vacíos
