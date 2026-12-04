@@ -143,14 +143,14 @@ function renderTabla() {
   const cell = arr => `<div class="cell">${arr.map(({it, mir}) => { const s = sen(it.cod); const m = espejo(mir, s, it);
     return `<span class="sg${F.edit === it.id ? ' ed' : ''}" data-id="${esc(it.id)}" title="${esc(it.cod + ' ' + s.nom)}">${svgSen(s, it.val, 44, m, picDe(it), it.lay, it.rot)}${it.est ? `<span class="lt" title="${esc(letDesc(it.est))}">${esc(it.est)}</span>` : ''}${it.ley ? `<span class="cap">${esc(it.ley)}</span>` : ''}${it.fotos && it.fotos.length ? '📷' : ''}</span>`; }).join('')}</div>`;
   // láminas en planta intercaladas en su lugar (como van a salir en el PDF)
-  const L = (p.laminas || []).slice().sort((x, y) => window.LAM.orden(x) - window.LAM.orden(y)); let li = 0;
+  const L = window.LAM ? (p.laminas || []).slice().sort((x, y) => window.LAM.orden(x) - window.LAM.orden(y)) : []; let li = 0;
   // la lámina se desglosa en la planilla: una fila por Km con sus señales (en el PDF y el CAD sale como lámina en planta)
   const filaLam = l => {
     const ss = l.el.filter(e => e.t === 'sen' && !e.demarcacion), grupos = new Map();   // la demarcación sobre el pavimento no va en la planilla
     ss.forEach(e => { const k = e.prog ? (e.kmAuto && !e.lat ? '≈ ' : '') + e.prog : '—'; if (!grupos.has(k)) grupos.set(k, {prog: k, LI: [], I: [], D: [], LD: [], obs: []}); const g = grupos.get(k), ld = e.lado || 'D'; (g[ld] || g.D).push({it: e, mir: ld === 'D' || ld === 'LD'}); if (e.med) g.obs.push(e.med); if (e.ley) g.obs.push(e.ley.replace(/\n/g, ' ')); });
     const gs = [...grupos.values()].sort((x, y) => (progNum(x.prog.replace('≈ ', '')) || 1e12) - (progNum(y.prog.replace('≈ ', '')) || 1e12));
     const celda = arr => `<div class="cell">${arr.map(({it, mir}) => { const s = sen(it.cod); return `<span class="sg" data-lam="${esc(l.id)}" title="${esc(it.cod + ' ' + s.nom)}">${svgSen(s, it.val, 44, espejo(mir, s, it), picDe(it), it.lay, it.rot)}${it.est ? `<span class="lt">${esc(it.est)}</span>` : ''}</span>`; }).join('')}</div>`;
-    return `<tr class="lamrow"><td colspan="6"><button class="lamb" data-lam="${esc(l.id)}"><span class="lamth">${window.LAM.svg(l, {rotulo: false})}</span><span><b>📐 Lámina en planta: ${esc(l.nombre)}</b><small>${ss.length} señales · en el PDF y el CAD va como lámina · tocá para verla y editarla</small></span></button></td></tr>`
+    return `<tr class="lamrow"><td colspan="6"><button class="lamb" data-lam="${esc(l.id)}"><span class="lamth" style="font-size:34px;text-align:center">📐</span><span><b>📐 Lámina en planta: ${esc(l.nombre)}</b><small>${ss.length} señales · en el PDF y el CAD va como lámina · tocá para verla y editarla</small></span></button></td></tr>`
       + gs.map(g => `<tr class="lamsen"><td class="km">${esc(g.prog)}</td><td class="c">${celda(g.LI)}</td><td class="izq">${celda(g.I)}</td><td>${celda(g.D)}</td><td class="c">${celda(g.LD)}</td><td class="meta">${esc(g.obs.join(' · '))}</td></tr>`).join('');
   };
   const antes = r => { let s = ''; const n = r.pk ? itemNum(r.pk) : progNum(r.prog); while (li < L.length && window.LAM.orden(L[li]) < n) s += filaLam(L[li++]); return s; };
@@ -637,7 +637,8 @@ function layoutCelda(arr, col, y) {
 }
 
 $('#xPdf').onclick = async () => {
-  const p = proy(); if (!window.jspdf) { toast('Falta la librería de PDF: abrí la app una vez con internet'); return; }
+  const p = proy();
+  if (!window.jspdf) { try { await cargarScript('jspdf.umd.min.js'); } catch (e) { toast('Falta la librería de PDF: abrí la app una vez con internet'); return; } }
   toast('Armando el PDF…');
   try { await document.fonts.load('20px DNV'); } catch (e) {}   // la letra DNV tiene que estar cargada antes de dibujar las señales
   const {jsPDF} = window.jspdf, doc = new jsPDF({unit: 'mm', format: 'a4'});
@@ -792,6 +793,8 @@ ${pks.length ? `<Folder><name>Postes kilométricos (${pks.length})</name>${pks.m
   await entregar(zip(archivos), nomArch(p, 'kmz'));
   const sin = todasSenales(p).length - con.length; if (sin) setTimeout(() => toast(`${sin} señal(es) sin GPS no van en el mapa`), 1500);
 };
+// la librería de PDF se carga recién al exportar (así la app arranca más rápido)
+function cargarScript(src) { return new Promise((ok, mal) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = mal; document.head.appendChild(s); }); }
 // respaldo completo de un proyecto (señales, láminas, fotos y señales propias)
 async function respaldoDe(p, conFotos = true) {
   const fotos = {};

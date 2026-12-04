@@ -99,6 +99,7 @@ td{height:64px}
 /* modal */
 dialog{border:0;border-radius:16px;padding:0;background:var(--card);color:var(--ink);width:min(920px,96vw);max-height:92vh;box-shadow:0 20px 60px #0006}
 dialog::backdrop{background:#0008}
+.sinDialog dialog{display:none;position:fixed;inset:0;margin:auto;z-index:1000;overflow:auto}.sinDialog dialog[open]{display:block;box-shadow:0 0 0 100vmax #0008,0 20px 60px #0006}
 .lamrow td{padding:6px!important;background:var(--bg)}.lamsen td{background:color-mix(in srgb,var(--verde2) 7%,var(--card))}.lamsen td.km{border-left:4px solid var(--verde2)}.lamb{display:flex;gap:12px;align-items:center;width:100%;text-align:left;border:2px dashed var(--verde2);border-radius:12px;background:var(--card);padding:8px;min-height:auto}.lamb .lamth{flex:none;width:64px}.lamb .lamth svg{width:64px;height:auto;display:block;border:1px solid var(--line)}.lamb b{display:block;font-size:15px}.lamb small{color:var(--mute)}
 .mh{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--card);z-index:1}
 .mh h3{margin:0 auto 0 0;font-size:18px}
@@ -338,6 +339,16 @@ dialog::backdrop{background:#0008}
 
 <div class="toast" id="toast" role="status"></div>
 
+<script>
+// iPads con iPadOS anterior a 15.4 no tienen <dialog>: se simula lo mínimo (abrir, cerrar, fondo oscuro)
+if (!window.HTMLDialogElement || !HTMLDialogElement.prototype.showModal) {
+  const P = (window.HTMLDialogElement || HTMLUnknownElement).prototype;
+  document.documentElement.classList.add('sinDialog');
+  P.showModal = P.show = function () { this.setAttribute('open', ''); this.open = true; };
+  P.close = function (v) { if (!this.hasAttribute('open')) return; this.removeAttribute('open'); this.open = false; if (v !== undefined) this.returnValue = v; this.dispatchEvent(new Event('close')); };
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') { const d = [...document.querySelectorAll('dialog[open]')].pop(); if (d) d.close(); } });
+}
+</script>
 <script src="catalogo.js"></script>
 <script src="dnv.js"></script>
 <script src="dibujos.js"></script>
@@ -345,7 +356,6 @@ dialog::backdrop{background:#0008}
 <script src="informativas.js"></script>
 <script src="geo.js"></script>
 <script src="mapa.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
 <script src="escudo.js"></script>
 <script src="importar.js"></script>
 <script src="plantillas_lam.js"></script>
