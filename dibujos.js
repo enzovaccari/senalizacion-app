@@ -172,9 +172,9 @@ function gris(c) {
 }
 function agrisar(P) { return P.map(p => ({...p, fill: p.fill && p.fill !== 'none' ? gris(p.fill) : p.fill, stroke: p.stroke ? gris(p.stroke) : p.stroke})); }
 const SERV = {
-  'I-12': {txt: 'E', h: 0.32}, 'I-13': {txt: 'TELÉFONO', h: 0.07}, 'I-14': {plant: 'Ejemplo 30'}, 'I-15': {pic: 'PIC07'}, 'I-16': {plant: 'Ejemplo 27'},
+  'I-12': {txt: 'E', h: 0.32}, 'I-13': {plant: 'Ejemplo 38'}, 'I-14': {plant: 'Ejemplo 30'}, 'I-15': {pic: 'PIC07'}, 'I-16': {plant: 'Ejemplo 27'},
   'I-17': {txt: 'WC', h: 0.24}, 'I-18': {pic: 'PIC18'}, 'I-19': {pic: 'PIC13'}, 'I-20': {txt: 'CAMPING', h: 0.075}, 'I-21': {pic: 'PIC01'},
-  'I-22': {pic: 'PIC12'}, 'I-23': {txt: 'CASAS\nRODANTES', h: 0.07}, 'I-24': {plant: 'Ejemplo 23'}, 'I-25': {pic: 'PIC04'}, 'I-26': {txt: 'POLICÍA', h: 0.08}
+  'I-22': {pic: 'PIC12'}, 'I-23': {txt: 'CASAS\nRODANTES', h: 0.07}, 'I-24': {plant: 'Ejemplo 23'}, 'I-25': {pic: 'PIC04'}, 'I-26': {plant: 'Ejemplo 37'}
 };
 function servicioDis(cod) {
   const v = SERV[cod], fondo = {color: 'azul', forma: 'rect', w: 0.6, h: 0.9};

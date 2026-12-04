@@ -31,7 +31,7 @@ for cod, it in D['lib'].items():
         e['auto'] = 'n' if cnt['#000000'] >= cnt['#ffffff'] else 'b'
     if it.get('lbl'): e['lbl'] = it['lbl']
     lib[cod] = e
-pl = [p for p in D['plantillas'] if p['el'] or p['fila'] <= 6]
+pl = list(D['plantillas'])   # todas, también los fondos vacíos
 for p in pl:
     p['el'] = [e for e in p['el'] if e['t'] != 'g' or e['cod'] in lib]
 assert len(PAL) < 70, PAL

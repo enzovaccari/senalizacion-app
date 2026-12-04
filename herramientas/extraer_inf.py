@@ -109,7 +109,9 @@ def normalizar(items, rellenar=False):
         else:
             rr = [n(r) for r in g if len(r) > 2]
             if rr: out.append({'t': 'F', 'c': c[:7], 'r': rr})
-    out = [x for x in out if x['t'] == 'F'] + [x for x in out if x['t'] == 'S']
+    # rellenos de mayor a menor (el fondo abajo, los detalles arriba), y después las líneas
+    ar = lambda x: sum(abs(sum(p[0] * q[1] - q[0] * p[1] for p, q in zip(rr, rr[1:] + rr[:1]))) / 2 for rr in x['r'])
+    out = sorted([x for x in out if x['t'] == 'F'], key=lambda x: -ar(x)) + [x for x in out if x['t'] == 'S']
     return {'items': out, 'w': round((Mx - mx) * k, 1), 'h': round((My - my) * k, 1), 'size': size, 'cx': cx, 'cy': cy, 'k': k}
 
 def agrupar(ents, margen):
@@ -152,7 +154,21 @@ if MODO == 'tabla':
 
     # --- pictogramas (fila 35) ---
     ents, _ = fila(35, X0, X2)
-    grupos = agrupar(ents, 0.05)
+    # cada pictograma está dentro de su recuadro azul: se separan por esos recuadros (si los hay)
+    cuad = [e for e in ents if e.dxftype() == 'LWPOLYLINE' and e.dxf.color == 5 and caja(e) and 6 < caja(e).size.x < 25 and 0.8 < caja(e).size.x / caja(e).size.y < 1.25]
+    if len(cuad) >= 4:
+        cuad = sorted(cuad, key=lambda q: -caja(q).size.x)
+        usadas, grupos = set(), []
+        for q in sorted(cuad, key=lambda q: caja(q).size.x):   # los recuadros chicos primero
+            bq = caja(q); g = [q]
+            for e in ents:
+                if e is q or id(e) in usadas: continue
+                b = caja(e)
+                if b and bq.extmin.x - 0.3 <= b.center.x <= bq.extmax.x + 0.3 and bq.extmin.y - 0.3 <= b.center.y <= bq.extmax.y + 0.3: g.append(e); usadas.add(id(e))
+            usadas.add(id(q)); grupos.append(g)
+        grupos = [g for g in grupos if len(g) > 1]
+    else:
+        grupos = agrupar(ents, 0.05)
     grupos = sorted(grupos, key=lambda g: (-round(bbox.extents(g, fast=True).center.y / 8), bbox.extents(g, fast=True).center.x))
     n = 0
     for g in grupos:
@@ -162,6 +178,9 @@ if MODO == 'tabla':
         it = [x for x in it if not (x[0] == 'S' and x[1][:7].lower() in ('#0000ff', '#7f7fff', '#9999ff', '#a5a5ff', '#5f5fff'))]  # quito los recuadros de construcción
         r = normalizar(it)
         if not r: continue
+        # el cuadrado blanco de fondo no va: la app ya dibuja el recuadro blanco del pictograma
+        area = lambda x: sum(abs(sum(p[0] * q[1] - q[0] * p[1] for p, q in zip(rr, rr[1:] + rr[:1]))) / 2 for rr in x['r']) if x['t'] == 'F' else 0
+        r['items'] = [x for x in r['items'] if not (x['t'] == 'F' and x['c'].lower() == '#ffffff' and area(x) > 4000)]
         n += 1; lib['PIC%02d' % n] = {'nom': 'Pictograma %d' % n, 'tipo': 'pic', 'items': r['items'], 'w': r['w'], 'h': r['h'], 'auto': True}
 
 
@@ -173,7 +192,7 @@ def procesar(i, ents, der, alto_fila, ancho_max):
     textos = [e for e in ents if e.dxftype() in ('TEXT', 'MTEXT')]
     otros = [e for e in ents if e not in textos]
     bs = {id(e): caja(e) for e in otros}
-    otros = [e for e in otros if bs[id(e)] and bs[id(e)].size.y < 0.95 * alto_fila and bs[id(e)].size.x < ancho_max]
+    otros = [e for e in otros if bs[id(e)] and bs[id(e)].size.y < 1.3 * alto_fila and bs[id(e)].size.x < ancho_max]
     # fondo: lo más grande que haya
     grande = max(otros, key=lambda e: bs[id(e)].size.x * bs[id(e)].size.y) if otros else None
     FB = bbox.extents(otros, fast=True) if otros else bbox.extents(textos)
@@ -328,7 +347,8 @@ def procesar(i, ents, der, alto_fila, ancho_max):
 
 
 if MODO == 'tabla':
-    for i in range(1, 35):
+    # filas 1..34, y las que se agreguen después de las flechas (37 en adelante)
+    for i in list(range(1, 35)) + list(range(37, len(ys) - 1)):
         ents, der = fila(i, X0, X1)
         if ents: procesar(i, ents, der, ys[i] - ys[i + 1], (X1 - X0) * 0.98)
 else:
