@@ -5,6 +5,8 @@ const libExtra={};for(const p of extra)for(const e of p.el)if(e.t==='g'&&!N.INF_
 const remap=d=>d.split('!').map(part=>{const c=V.INF_COLORES[part.charCodeAt(1)-48];let i=pal.indexOf(c);if(i<0){pal.push(c);i=pal.length-1;}return part[0]+String.fromCharCode(48+i)+part.slice(2);}).join('!');
 for(const k in libExtra)libExtra[k]={...libExtra[k],d:remap(libExtra[k].d)};
 const lib={...N.INF_LIB,...libExtra},pl=[...extra,...N.INF_PLANTILLAS];
+// inicio y fin de jurisdicción nacional: llevan el escudo del ministerio (pedido del usuario, 4/12)
+for(const p of pl)if(/^(COMIENZA|TERMINA)$/.test((p.el.find(e=>e.t==='txt')||{}).txt||'')&&!p.el.some(e=>e.cod==='ESCUDO')){p.el.forEach(e=>{if(e.t==='txt')e.x=+(e.x-0.17).toFixed(3);});p.el.push({t:'g',cod:'ESCUDO',x:0.86,y:0,tam:0.6});}
 // "A RUTA  23" con el rutero al lado: el número va dentro del rutero (si no, el texto se sale de la señal)
 for(const p of pl){
   const ru=p.el.find(e=>e.t==='g'&&lib[e.cod]&&lib[e.cod].tipo==='rutero');

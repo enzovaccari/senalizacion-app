@@ -8,6 +8,7 @@
 (() => {
 'use strict';
 const LIB = window.INF_LIB || {}, PAL = window.INF_COLORES || [];
+if (window.ESCUDO && !LIB.ESCUDO) LIB.ESCUDO = {nom: 'Escudo MTOP', tipo: 'logo', w: Math.round(window.ESCUDO.w * 100), h: 100};
 const COLORES = {verde: '#29a500', azul: '#0000ff', blanco: '#ffffff', amarillo: '#ffd200'};
 const colorFondo = c => COLORES[c] || c || COLORES.verde;
 // texto blanco sobre verde y azul (y fondos oscuros); negro sobre blanco y amarillo
@@ -101,6 +102,12 @@ function primsElemento(e, f, K) {
       const r = e.r * K, cx = e.x * K, cy = e.y * K, banda = (y1, y2) => { const pts = [], n = 10; for (let i = 0; i <= n; i++) { const y = y1 + (y2 - y1) * i / n; pts.push([cx + Math.sqrt(Math.max(0, r * r - y * y)), cy + y]); } for (let i = n; i >= 0; i--) { const y = y1 + (y2 - y1) * i / n; pts.push([cx - Math.sqrt(Math.max(0, r * r - y * y)), cy + y]); } return pts; };
       P.push({t: 'fp', rings: [banda(-r * 0.6, -r * 0.2)], fill: '#ffffff'}, {t: 'fp', rings: [banda(r * 0.2, r * 0.6)], fill: '#ffffff'});
     }
+    return P;
+  }
+  // escudo del MTOP (el mismo del rótulo), con sus colores
+  if (e.cod === 'ESCUDO' && window.ESCUDO) {
+    const T = tf(e, K), E = window.ESCUDO, c = ([x, y]) => T([(x - E.w / 2) * 100, (y - 0.5) * 100]);
+    E.capas.forEach(q => P.push({t: 'fp', rings: q.rings.map(r => r.map(c)), fill: q.color}));
     return P;
   }
   const L = LIB[e.cod]; if (!L) return P;
