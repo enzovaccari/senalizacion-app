@@ -239,14 +239,11 @@ function senalDe(D, e) {
   }
   // rotonda (2.40 x 2.40 verde): un destino arriba, otro a cada lado, la rotonda al medio
   if (/INFORMATIVA - ROTONDA/.test(efU)) {
-    const dv = disIns(D, e, colorBloque(D, n) || colorBloque(D, ef) || 'verde', 2.4, 2.4);
-    if (dv) return de('INF', {lay: {dis: dv}, med: '2.40 x 2.40', est: retirar});
     const d = [at('LOCALIDAD-1'), at('LOCALIDAD-2'), at('LOCALIDAD-3')].map(t => /^localidad \d$/i.test(t) ? '' : t);
-    const el = [{t: 'circ', x: 0, y: 0.25, r: 0.32, franjas: false}, {t: 'tr', pts: [[0, 1.05], [0, 0.6]], w: 0.12, punta: false}];
-    if (d[0]) el.push({t: 'tr', pts: [[0, -0.07], [0, -0.55]], w: 0.12, punta: true}, {t: 'txt', txt: d[0], x: 0, y: -0.85, h: 0.15});
-    if (d[1]) el.push({t: 'tr', pts: [[-0.32, 0.25], [-0.75, 0.25]], w: 0.12, punta: true}, {t: 'txt', txt: d[1], x: -0.6, y: -0.15, h: 0.13});
-    if (d[2]) el.push({t: 'tr', pts: [[0.32, 0.25], [0.75, 0.25]], w: 0.12, punta: true}, {t: 'txt', txt: d[2], x: 0.6, y: -0.15, h: 0.13});
-    return de('INF', {lay: {dis: {fondo: {color: 'verde', forma: 'rect', w: 2.4, h: 2.4}, el}}, med: '2.40 x 2.40', est: retirar});
+    // qué destino va en cada salida según el tipo (estado de visibilidad) del bloque DNV
+    const T = {'TIPO 3': {arriba: d[0], der: d[2]}, 'TIPO 4': {arriba: d[1], der: d[0]}, 'TIPO 2': {arriba: d[0], izq: d[1]}}[estado] || {arriba: d[0], izq: d[1], der: d[2]};
+    const dis = rotonda(T);
+    if (dis) return de('INF', {lay: {dis}, med: '2.40 x 2.40', est: retirar});
   }
   // velocidad controlada con la localidad (pantalla blanca)
   if (/VELOCIDAD CONTROLADA/.test(efU)) return de('R-00', {val: 'VELOCIDAD\nCONTROLADA\n' + (at('LOCALIDAD-VC') || ''), med: '2.40 x 1.20', est: retirar});
@@ -275,6 +272,38 @@ function senalDe(D, e) {
   const colI = colorBloque(D, n) || colorBloque(D, ef);
   if (colI === 'azul' || colI === 'verde') { const dv = disIns(D, e, colI, 2.4); if (dv) return de('INF', {lay: {dis: dv}, med: medNorm(`${dv.fondo.w} x ${dv.fondo.h}`), est: retirar}); }
   return de(ef, {desconocida: clave});
+}
+// rotonda 2.40 x 2.40: se toma el diseño del catálogo que tiene las mismas salidas y se le ponen los destinos
+// brazos: {arriba, izq, der} con el texto de cada destino
+const ROT_PLANT = {'arriba,der': 'Ejemplo 32', 'arriba,izq': 'Ejemplo 100', 'der,izq': 'Ejemplo 33', 'arriba,der,izq': 'Ejemplo 102', 'arriba': 'Ejemplo 102', 'der': 'Ejemplo 32', 'izq': 'Ejemplo 100'};
+const POS_BRAZO = {arriba: [0, -0.92], izq: [-0.72, 0.38], der: [0.72, 0.38]};
+function rotonda(brazos) {
+  const ks = Object.keys(brazos).filter(k => brazos[k]).sort(), clave = ks.join(',');
+  const p = (window.INF_PLANTILLAS || []).find(x => x.nom === (ROT_PLANT[clave] || 'Ejemplo 102'));
+  if (!p) return null;
+  const el0 = JSON.parse(JSON.stringify(p.el));
+  // dónde pone el catálogo el texto de cada salida (si lo tiene)
+  const brazoDe = (x, y) => y < -0.5 ? 'arriba' : x < 0 ? 'izq' : 'der';
+  const pos = {...POS_BRAZO}, vistos = {};
+  el0.filter(e => e.t === 'txt').forEach(e => { const b = brazoDe(e.x, e.y); if (!vistos[b]) { vistos[b] = 1; pos[b] = [e.x, e.y]; } });
+  const el = el0.filter(e => e.t === 'g' && !e.lbl);   // el dibujo de la rotonda, sin textos ni ruteros del ejemplo
+  for (const k of ks) {
+    const ls = partirDest(brazos[k]), [x, y] = pos[k], h = 0.13;
+    ls.forEach((t, i) => el.push({t: 'txt', txt: t, x: +x.toFixed(3), y: +(y + (i - (ls.length - 1) / 2) * h * 1.5).toFixed(3), h, rot: 0}));
+  }
+  return {fondo: {...p.fondo}, el};
+}
+// destino en uno o dos renglones cortos
+function partirDest(t) {
+  const ls = String(t || '').split('\n').map(s => s.trim()).filter(Boolean);
+  if (ls.length === 1 && ls[0].length > 12 && ls[0].includes(' ')) { const w = ls[0].split(' '), m = Math.ceil(w.length / 2); return [w.slice(0, m).join(' '), w.slice(m).join(' ')]; }
+  return ls;
+}
+// informativa cuadrada verde dibujada a mano, con textos alrededor: es una rotonda; cada texto va a su salida
+function rotondaPorTextos(txs) {   // txs: [{txt, x, y}] en metros desde el centro (y hacia abajo)
+  const br = {};
+  txs.forEach(t => { const k = t.y < -0.45 ? 'arriba' : t.x < 0 ? 'izq' : 'der'; br[k] = br[k] ? br[k] + '\n' + t.txt : t.txt; });
+  return Object.keys(br).length ? rotonda(br) : null;
 }
 // confirmación de destinos (verde 2.40 x 1.20), como la del catálogo: flecha y rutero a la izquierda
 // separados por una raya, y un renglón por destino con su distancia; una sola raya horizontal separa el primer destino del resto
