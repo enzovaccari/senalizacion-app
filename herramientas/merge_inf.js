@@ -5,8 +5,13 @@ const libExtra={};for(const p of extra)for(const e of p.el)if(e.t==='g'&&!N.INF_
 const remap=d=>d.split('!').map(part=>{const c=V.INF_COLORES[part.charCodeAt(1)-48];let i=pal.indexOf(c);if(i<0){pal.push(c);i=pal.length-1;}return part[0]+String.fromCharCode(48+i)+part.slice(2);}).join('!');
 for(const k in libExtra)libExtra[k]={...libExtra[k],d:remap(libExtra[k].d)};
 const lib={...N.INF_LIB,...libExtra},pl=[...extra,...N.INF_PLANTILLAS];
-// inicio y fin de jurisdicción nacional: llevan el escudo del ministerio (pedido del usuario, 4/12)
-for(const p of pl)if(/^(COMIENZA|TERMINA)$/.test((p.el.find(e=>e.t==='txt')||{}).txt||'')&&!p.el.some(e=>e.cod==='ESCUDO')){p.el.forEach(e=>{if(e.t==='txt')e.x=+(e.x-0.17).toFixed(3);});p.el.push({t:'g',cod:'ESCUDO',x:0.86,y:0,tam:0.6});}
+// inicio y fin de jurisdicción nacional: el escudo (imagen pegada en el DXF) va abajo, antes de "MTOP - DNV"; todo centrado
+for(const p of pl){const ts=p.el.filter(e=>e.t==='txt');if(!ts.length||!/^(COMIENZA|TERMINA)$/.test(ts[0].txt))continue;
+  p.el=p.el.filter(e=>e.cod!=='ESCUDO');
+  ts.forEach(t=>{t.x=0;});
+  const m=ts.find(t=>/MTOP/.test(t.txt));
+  if(m){const lw=0.39*0.89,gap=0.1,tw=m.txt.length*0.55*m.h,W=lw+gap+tw;m.x=+(W/2-tw/2).toFixed(3);p.el.push({t:'g',cod:'ESCUDO',x:+(-W/2+lw/2).toFixed(3),y:+(m.y-0.01).toFixed(3),tam:0.39});}
+}
 // "A RUTA  23" con el rutero al lado: el número va dentro del rutero (si no, el texto se sale de la señal)
 for(const p of pl){
   const ru=p.el.find(e=>e.t==='g'&&lib[e.cod]&&lib[e.cod].tipo==='rutero');
