@@ -69,6 +69,15 @@ function primsElemento(e, f, K) {
     ls.forEach((l, i) => { if (!l.trim()) return; const dy = (i - (ls.length - 1) / 2) * paso; P.push({t: 'text', txt: l, x: e.x * K - dy * Math.sin(a), y: e.y * K + dy * Math.cos(a), s, fill: e.c || tc, f: 'dnv', rot: e.rot || 0}); });
     return P;
   }
+  // dibujo traído del DXF (en proporción a la pantalla): rellenos y líneas con sus colores
+  if (e.t === 'vec') {
+    const X = ([x, y]) => [(x * f.w + (e.x || 0)) * K, (y * f.h + (e.y || 0)) * K];
+    (e.d || []).forEach(q => {
+      if (q.k === 'pol') P.push({t: 'fp', rings: q.r.map(r => r.map(X)), fill: q.c || tc});
+      else P.push({t: 'pl', lines: [q.p.map(X)], stroke: q.c || tc, w: Math.max(0.35, (q.w || 0) * f.h * K)});
+    });
+    return P;
+  }
   if (e.t === 'tr') {
     if (!e.pts || e.pts.length < 2) return P;
     P.push({t: 'path', pts: e.pts.map(([x, y]) => [x * K, y * K]), w: e.w * K, stroke: e.c || tc, arrow: e.punta !== false});

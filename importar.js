@@ -112,7 +112,8 @@ function textoAtr(a) {
 function puntos(e) {
   const T = e.tipo, xs = todos(e, 10), ys = todos(e, 20);
   if (T === 'LINE') return [[num(e, 10), num(e, 20)], [num(e, 11), num(e, 21)]];
-  if (T === 'CIRCLE' || T === 'ARC') { const x = num(e, 10), y = num(e, 20), r = num(e, 40); return [[x - r, y - r], [x + r, y + r]]; }
+  if (T === 'CIRCLE') { const x = num(e, 10), y = num(e, 20), r = num(e, 40); return [[x - r, y - r], [x + r, y + r]]; }
+  if (T === 'ARC') return arcoPts(num(e, 10), num(e, 20), num(e, 40), num(e, 50), num(e, 51));   // solo el tramo del arco (las curvas de radio grande no son un círculo entero)
   if (T === 'ELLIPSE') { const x = num(e, 10), y = num(e, 20), r = Math.hypot(num(e, 11), num(e, 21)); return [[x - r, y - r], [x + r, y + r]]; }
   if (T === 'LWPOLYLINE' || T === 'SOLID' || T === 'SPLINE' || T === '3DFACE') return xs.map((x, i) => [+x, +ys[i]]);
   if (T === 'POLYLINE') return (e.sub || []).map(v => [num(v, 10), num(v, 20)]);
@@ -238,6 +239,8 @@ function senalDe(D, e) {
   }
   // rotonda (2.40 x 2.40 verde): un destino arriba, otro a cada lado, la rotonda al medio
   if (/INFORMATIVA - ROTONDA/.test(efU)) {
+    const dv = disIns(D, e, colorBloque(D, n) || colorBloque(D, ef) || 'verde', 2.4, 2.4);
+    if (dv) return de('INF', {lay: {dis: dv}, med: '2.40 x 2.40', est: retirar});
     const d = [at('LOCALIDAD-1'), at('LOCALIDAD-2'), at('LOCALIDAD-3')].map(t => /^localidad \d$/i.test(t) ? '' : t);
     const el = [{t: 'circ', x: 0, y: 0.25, r: 0.32, franjas: false}, {t: 'tr', pts: [[0, 1.05], [0, 0.6]], w: 0.12, punta: false}];
     if (d[0]) el.push({t: 'tr', pts: [[0, -0.07], [0, -0.55]], w: 0.12, punta: true}, {t: 'txt', txt: d[0], x: 0, y: -0.85, h: 0.15});
@@ -257,7 +260,7 @@ function senalDe(D, e) {
   }
   if (/CENTRO POBLADO|INFORMATIVA - LIBRE|TEXTO LIBRE/.test(efU) || /TEXTO LIBRE/.test(estado)) {
     const ls = tx.map(t => t.txt).filter(t => !/^texto l[ií]nea/i.test(t));
-    const col = /LIBRE/.test(efU + estado) ? 'verde' : 'azul', lin = ls.join('\n').split('\n');
+    const col = colorBloque(D, n) || colorBloque(D, ef) || (/LIBRE/.test(efU + estado) ? 'verde' : 'azul'), lin = ls.join('\n').split('\n');
     return de('INF', {lay: {dis: disInf(col, '1.80 x 0.90', lin)}, med: '1.80 x 0.90', est: retirar, _inf: true, _lin: {col, lin}});
   }
   if (/^RUTA$/.test(efU)) return null;   // el rutero va dentro de la informativa de al lado
@@ -268,6 +271,9 @@ function senalDe(D, e) {
   const cod = elegir(ESTADOS[estado]) || BLOQUES[efU];
   if (cod && SERVICIOS[cod]) return {...servicio(cod), est: retirar, ley: /TECHO/.test(estado) ? 'TECHO' : ''};   // parada de techo: chapa 0.50 x 0.30 en la garita
   if (cod) return de(cod, {est: retirar});
+  // pantalla que no conozco pero con fondo azul o verde: informativa tal cual está dibujada
+  const colI = colorBloque(D, n) || colorBloque(D, ef);
+  if (colI === 'azul' || colI === 'verde') { const dv = disIns(D, e, colI, 2.4); if (dv) return de('INF', {lay: {dis: dv}, med: medNorm(`${dv.fondo.w} x ${dv.fondo.h}`), est: retirar}); }
   return de(ef, {desconocida: clave});
 }
 // confirmación de destinos (verde 2.40 x 1.20), como la del catálogo: flecha y rutero a la izquierda
@@ -374,7 +380,12 @@ function leer(txt, nombreArchivo, mapeo) {
   // informativas dibujadas con rellenos (sin bloque): rectángulo de color con textos encima
   const rellenos = ents.filter(e => e.tipo === 'HATCH').map(e => ({e, c: cajaEnt(D, e), col: colorDe(e)})).filter(o => o.c && o.col);
   for (const r of rellenos) {
-    const cx = (r.c[0] + r.c[2]) / 2, cy = (r.c[1] + r.c[3]) / 2, col = colDe(cx), f = filaDe(cy, cx);
+    const cx = (r.c[0] + r.c[2]) / 2, cy = (r.c[1] + r.c[3]) / 2, col = colDe(cx);
+    let f = filaDe(cy, cx), adosada = '';
+    // chapa adosada arriba o abajo de una señal (ej. NO DA PASO bajo el cartel del río): va en la fila de esa señal
+    const pega = i => i.caja && r.c[0] < i.caja[2] && r.c[2] > i.caja[0] && (Math.abs(r.c[3] - i.caja[1]) < 1.5 * s || Math.abs(r.c[1] - i.caja[3]) < 1.5 * s);
+    const fp = filas.find(x => x.it.some(pega));
+    if (fp) { const h = fp.it.find(pega); f = fp; adosada = Math.abs(r.c[3] - h.caja[1]) < 1.5 * s ? 'Adosada abajo' : 'Adosada arriba'; }
     if (!f || col < 1 || col > 4) continue;
     if (f.it.some(i => i.caja && cx > i.caja[0] && cx < i.caja[2] && cy > i.caja[1] && cy < i.caja[3])) continue;   // es parte de una señal
     const dentro = textos.filter(t => t.x >= r.c[0] - 1 && t.x <= r.c[2] + 1 && t.y >= r.c[1] - 1 && t.y <= r.c[3] + 1 && !KM.test(t.t));
@@ -384,11 +395,12 @@ function leer(txt, nombreArchivo, mapeo) {
       const ls2 = t.t.split('\n'), pc = puntos(t.e), ym = pc.length ? (pc[0][1] + pc[1][1]) / 2 : t.y;
       return ls2.map((l, i) => ({txt: l, fh: t.h / bh, fy: (cyR - ym) / bh + (i - (ls2.length - 1) / 2) * t.h * 1.6 / bh}));
     });
+    if (rel.length === 1) rel[0].fy = 0;   // un solo renglón: centrado en la chapa
     const ls = rel.map(x => x.txt);
     const wh = [(r.c[2] - r.c[0]) / s, (r.c[3] - r.c[1]) / s];
     // azul vertical sin texto: es una señal de servicios (parada de ómnibus, la más común)
     if (!ls.length && r.col === 'azul' && wh[1] > wh[0] * 1.2) { f.it.push({...servicio('I-24'), lado: LADO[col], cx, caja: r.c}); continue; }
-    f.it.push({cod: 'INF', lay: {dis: disInf(r.col, '', [])}, lado: LADO[col], cx, caja: r.c, _inf: true, _wh: wh, _rel: rel});
+    f.it.push({cod: 'INF', lay: {dis: disInf(r.col, '', [])}, lado: LADO[col], cx: adosada ? (fp.it.find(pega).cx + 0.01) : cx, caja: r.c, _inf: true, _wh: wh, _rel: rel, ley: adosada});
   }
   // textos de la fila: OBS. (medidas y observaciones), letras sueltas y leyendas junto a las señales
   for (const t of textos) {
@@ -414,7 +426,7 @@ function leer(txt, nombreArchivo, mapeo) {
       let med = sn.med || '';
       if (meds.length && (sn.cod === 'INF' || sn.cod === 'E-PA' || sn.cod === 'R-00' || sn.cod === 'E-DE')) med = meds.shift();
       if (sn.cod === 'INF' && sn.lay && sn.lay.dis) {
-        const mm = MEDIDA.exec(med); if (mm) { sn.lay.dis.fondo.w = +mm[1].replace(',', '.'); sn.lay.dis.fondo.h = +mm[2].replace(',', '.'); }
+        const mm = MEDIDA.exec(med); if (mm) { const f0 = sn.lay.dis.fondo, w0 = f0.w, h0 = f0.h; f0.w = +mm[1].replace(',', '.'); f0.h = +mm[2].replace(',', '.'); if (sn.lay.dis.el.some(x => x.t === 'vec')) sn.lay.dis.el.forEach(x => { if (x.t === 'vec') return; x.x = +(x.x * f0.w / w0).toFixed(3); x.y = +(x.y * f0.h / h0).toFixed(3); if (x.h) x.h = +(x.h * f0.h / h0).toFixed(3); }); }
         else if (sn._wh) { const [w, h] = sn._wh, k2 = w / h; sn.lay.dis.fondo.h = +(sn.lay.dis.fondo.w / k2).toFixed(2); }
         // informativa de bloque: la letra según cuánto texto tiene y dónde va (pescante: hasta 40 cm)
         if (sn._lin) { const pes = /pescante/i.test(obs), f0 = sn.lay.dis.fondo, otros = sn.lay.dis.el.slice(sn._lin.lin.filter(Boolean).length); sn.lay.dis = disInf(sn._lin.col, `${f0.w} x ${f0.h}`, sn._lin.lin, otros, pes ? 0.4 : 0.2); }
@@ -441,7 +453,48 @@ function colorDe(e) {
   else { const a = num(e, 62, 256); if (a < 1 || a > 255 || !window.ACI_RGB) return null; const h = window.ACI_RGB.substr((a - 1) * 6, 6); r = parseInt(h.slice(0, 2), 16); g = parseInt(h.slice(2, 4), 16); b = parseInt(h.slice(4, 6), 16); }
   if (b > 120 && b > r + 60 && b > g + 30) return 'azul';
   if (g > 100 && g > r + 40 && g > b + 40) return 'verde';
+  if (r > 200 && g > 150 && b < 90) return 'amarillo';   // chapas amarillas (ej. NO DA PASO)
   return null;
+}
+// informativa tal cual está dibujada en el DXF: el fondo (color del relleno mayor), el dibujo (flechas, rotonda, ruteros)
+// como un elemento fijo en proporción a la pantalla, y los textos aparte, editables. Medidas en metros con la pantalla de w x h
+// ents se dibujan con la matriz M (para enderezar un bloque girado); sin textos no es una pantalla
+function disVec(D, ents, M, color, w, h) {
+  const V = vectores(D, ents, M, null, []); if (!V.some(v => v.k === 'txt')) return null;
+  const ps = V.flatMap(v => v.k === 'txt' ? [[v.x, v.y]] : v.pts || v.rings.flat());
+  const c = [Math.min(...ps.map(p => p[0])), Math.min(...ps.map(p => p[1])), Math.max(...ps.map(p => p[0])), Math.max(...ps.map(p => p[1]))];
+  const W = c[2] - c[0], H = c[3] - c[1]; if (!(W > 0 && H > 0)) return null;
+  if (!h) h = +(w * H / W).toFixed(2);
+  const cx = (c[0] + c[2]) / 2, cy = (c[1] + c[3]) / 2;
+  const fr = ([x, y]) => [+((x - cx) / W).toFixed(4), +(-(y - cy) / H).toFixed(4)];
+  // el relleno de fondo (el más grande) y el borde del cartel no van: los pone la app
+  const tam = v => { const q = v.pts || v.rings.flat(), xs = q.map(p => p[0]), ys = q.map(p => p[1]); return [Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)]; };
+  const d = [], el = [];
+  V.forEach(v => {
+    if (v.k === 'txt') {
+      const ls = String(v.txt).split('\n'), n = ls.length, tw = Math.max(...ls.map(l => l.length)) * v.h * 0.6, a = v.rot * Math.PI / 180;
+      const dx = {l: tw / 2, c: 0, r: -tw / 2}[v.al] || 0, dy = {b: v.h / 2 + (n - 1) * v.h * 1.667, m: 0, t: -v.h / 2}[v.va] || 0;
+      const [fx, fy] = fr([v.x + dx * Math.cos(a) - dy * Math.sin(a), v.y + dx * Math.sin(a) + dy * Math.cos(a)]);
+      el.push({t: 'txt', txt: v.txt, x: +(fx * w).toFixed(3), y: +(fy * h).toFixed(3), h: +Math.max(0.04, v.h / H * h * 0.85).toFixed(3), rot: Math.abs(v.rot) > 1 ? +(-v.rot).toFixed(1) : 0});
+      return;
+    }
+    const [tw, th] = tam(v); if (tw > W * 0.93 && th > H * 0.93) return;   // fondo y borde
+    if (v.k === 'pol') d.push({k: 'pol', r: v.rings.map(r => r.map(fr)), c: v.c});
+    else if (v.pts.length > 1) d.push({k: 'lin', p: v.pts.map(fr), c: v.c, w: +((v.w || 0) / H).toFixed(4)});
+  });
+  return {fondo: {color, forma: 'rect', w, h}, el: [{t: 'vec', x: 0, y: 0, d}, ...el]};
+}
+// bloque enderezado: el giro del INSERT se deshace alrededor de su punto de inserción
+function disIns(D, e, color, w, h) {
+  const g = -num(e, 50) * Math.PI / 180, x = num(e, 10), y = num(e, 20), co = Math.cos(g), si = Math.sin(g);
+  return disVec(D, [e], [co, si, -si, co, x - co * x + si * y, y - si * x - co * y], color, w, h);
+}
+// color de fondo de un bloque de informativa: el relleno visible más grande que tenga
+function colorBloque(D, n) {
+  const b = D.blocks.get(n); if (!b) return null;
+  let mejor = null, area = 0;
+  for (const x of b.ents) { if (x.tipo !== 'HATCH' || invisible(x)) continue; const c = cajaEnt(D, x), col = colorDe(x); if (!c || !col) continue; const ar = (c[2] - c[0]) * (c[3] - c[1]); if (ar > area) { area = ar; mejor = col; } }
+  return mejor;
 }
 
 /* ---------------- láminas en planta dibujadas al costado de la planilla ---------------- */
@@ -560,7 +613,7 @@ function laminas(D, ents, x0, s, filas, rowH, sinPlanilla = false) {
     const c = cajaEnt(D, e); if (!c) continue;
     const cx = (c[0] + c[2]) / 2; if (c[2] - c[0] > 600 * s || c[3] - c[1] > 600 * s) continue;
     if (!sinPlanilla && cx > x0 - 5 * s && cx < x0 + 200 * s) continue;   // la planilla
-    if (!sinPlanilla && Math.abs(cx - (x0 + 95 * s)) > 600 * s) continue;  // lejos: otra cosa
+    if (!sinPlanilla && Math.abs(cx - (x0 + 95 * s)) > 2000 * s) continue;  // lejos: otra cosa
     fuera.push({e, c});
   }
   // agrupar por cercanía
@@ -591,19 +644,26 @@ function laminas(D, ents, x0, s, filas, rowH, sinPlanilla = false) {
       const bh = o.c[3] - o.c[1], cyR = (o.c[1] + o.c[3]) / 2, ancho = 1.8, alto = +(ancho * h / w).toFixed(2);
       const els = den.sort((a, b) => num(b.e, 20) - num(a.e, 20)).flatMap(t => { const ls = textoDe(t.e).split('\n'), pc = puntos(t.e), ym = pc.length ? (pc[0][1] + pc[1][1]) / 2 : num(t.e, 20), th = num(t.e, 40, 2); return ls.map((l, i) => ({t: 'txt', txt: l, x: 0, y: +(((cyR - ym) / bh + (i - (ls.length - 1) / 2) * th * 1.6 / bh) * alto).toFixed(3), h: +Math.max(0.05, th / bh * alto * 0.85).toFixed(3)})); });
       const [px, py] = apl(Mp, [(o.c[0] + o.c[2]) / 2, cyR]);
-      el.push({t: 'sen', x: +px.toFixed(2), y: +py.toFixed(2), tam: +(Math.max(o.c[2] - o.c[0], o.c[3] - o.c[1]) * k).toFixed(2), cod: 'INF', val: '', pic: null, lay: {dis: {fondo: {color: col, forma: 'rect', w: ancho, h: alto}, el: els}}, est: '', ley: '', rot: 0, esp: false});
-      saltar.add(o.e); den.forEach(t => saltar.add(t.e));
+      // lo que está dibujado adentro (rotonda, flechas, ruteros) va también, tal cual
+      const adentro = gr.filter(t => t !== o && !saltar.has(t.e) && t.e.tipo !== 'MTEXT' && t.e.tipo !== 'TEXT' && t.c[0] >= o.c[0] - 0.5 && t.c[2] <= o.c[2] + 0.5 && t.c[1] >= o.c[1] - 0.5 && t.c[3] <= o.c[3] + 0.5);
+      let dis = {fondo: {color: col, forma: 'rect', w: ancho, h: alto}, el: els};
+      if (adentro.length) { const dv = disVec(D, [o.e, ...adentro.map(t => t.e), ...den.map(t => t.e)], [1, 0, 0, 1, 0, 0], col, ancho, alto); if (dv) dis = dv; }
+      el.push({t: 'sen', x: +px.toFixed(2), y: +py.toFixed(2), tam: +(Math.max(o.c[2] - o.c[0], o.c[3] - o.c[1]) * k).toFixed(2), cod: 'INF', val: '', pic: null, lay: {dis}, est: '', ley: '', rot: 0, esp: false});
+      saltar.add(o.e); den.forEach(t => saltar.add(t.e)); adentro.forEach(t => saltar.add(t.e));
       // el borde del rectángulo (polilínea del mismo tamaño) tampoco se dibuja aparte
       gr.forEach(t => { if ((t.e.tipo === 'LWPOLYLINE' || t.e.tipo === 'HATCH') && Math.abs(t.c[0] - o.c[0]) < 1.2 * s && Math.abs(t.c[2] - o.c[2]) < 1.2 * s && Math.abs(t.c[1] - o.c[1]) < 1.2 * s && Math.abs(t.c[3] - o.c[3]) < 1.2 * s) saltar.add(t.e); });
     }
     for (const {e, c} of gr) {
       if (saltar.has(e)) continue;
+      // fuera del marco (ej. el título de la hoja encima): no se dibuja
+      if (marco && ((c[0] + c[2]) / 2 < C[0] || (c[0] + c[2]) / 2 > C[2] || (c[1] + c[3]) / 2 < C[1] || (c[1] + c[3]) / 2 > C[3])) continue;
       if (e.tipo === 'INSERT') {
         const n = val(e, 2, ''), ef = nombreEf(D, n), cx = (c[0] + c[2]) / 2, cy = (c[1] + c[3]) / 2, [px, py] = apl(Mp, [cx, cy]);
         if (POSTES.test(ef)) { const st = estadoVis(D, n, ef); el.push({t: 'poste', x: +px.toFixed(2), y: +py.toFixed(2), n: st && /2/.test(st.nom) ? 2 : 1, rot: -num(e, 50), c: colorEnt(D, e)}); continue; }
         const sn = senalDe(D, e);
         if (sn && !sn.desconocida && sn.cod && sen0(sn.cod)) {
-          el.push({t: 'sen', x: +px.toFixed(2), y: +py.toFixed(2), tam: +(Math.max(c[2] - c[0], c[3] - c[1]) * k).toFixed(2), cod: sn.cod, val: sn.val || '', pic: sn.pic || null, lay: sn.lay, est: sn.est || '', ley: sn.ley || '', rot: 0, esp: false});
+          const vec = sn.lay && sn.lay.dis && sn.lay.dis.el.some(x => x.t === 'vec'), rI = vec ? ((Math.round(-num(e, 50) / 90) * 90) % 360 + 360) % 360 : 0;
+          el.push({t: 'sen', x: +px.toFixed(2), y: +py.toFixed(2), tam: +(Math.max(c[2] - c[0], c[3] - c[1]) * k).toFixed(2), cod: sn.cod, val: sn.val || '', pic: sn.pic || null, lay: sn.lay, est: sn.est || '', ley: sn.ley || '', rot: rI, esp: false});
           continue;
         }
       }
@@ -644,6 +704,15 @@ function laminas(D, ents, x0, s, filas, rowH, sinPlanilla = false) {
     el.filter(x => x.t === 'txt' && MEDIDA.test(x.txt)).forEach(t => {
       const c = senL.map(x => ({x, d: Math.hypot(t.x - x.x, t.y - x.y)})).sort((a, b) => a.d - b.d)[0];
       if (c && c.d < 35) c.x.med = medNorm(t.txt);
+    });
+    // blanco (color 7 de AutoCAD) sobre la hoja blanca: va en negro, salvo encima de un relleno de color (bordes y textos de carteles)
+    const blanco = c => /^#?f{6}$/i.test(c || '');
+    const fondos = el.filter(x => x.t === 'pol' && !blanco(x.c));
+    const sobreColor = ([x, y]) => fondos.some(p => p.rings.some(r => dentro([x, y], r)));
+    el.forEach(x => {
+      if (!blanco(x.c)) return;
+      if (x.t === 'lin') { const m = x.pts[Math.floor(x.pts.length / 2)]; if (!sobreColor(m) && !sobreColor(x.pts[0])) x.c = '#000000'; }
+      else if (x.t === 'txt' && !sobreColor([x.x, x.y])) x.c = '#000000';
     });
     // los rellenos van abajo de las líneas, y estas abajo de textos y señales
     const ord = {pol: 0, lin: 1, poste: 2, txt: 3, sen: 4};

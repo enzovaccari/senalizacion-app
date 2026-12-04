@@ -116,8 +116,8 @@ window.exportarDXF = async function (geo = null) {
         ls.forEach((l, i) => { if (!l.trim()) return; const dy = (i - (ls.length - 1) / 2) * paso; const [tx, ty] = P(e.x * K - dy * Math.sin(aa), e.y * K + dy * Math.cos(aa)); TX(tx, ty, e.h * K * sc, l, 'c', 'INF_TEXTO', aci(e.c || tc), 'DNV', er || 0.0001); });
         return;
       }
-      if (e.t === 'tr' || e.t === 'circ' || e.t === 'ln') {
-        const nb = 'INF_' + ({tr: 'TRAZO_', circ: 'ROTONDA_', ln: 'RAYA_'}[e.t]) + hash(JSON.stringify([e, tc, K])) + (R ? '_R' : '');
+      if (e.t === 'tr' || e.t === 'circ' || e.t === 'ln' || e.t === 'vec') {
+        const nb = 'INF_' + ({tr: 'TRAZO_', circ: 'ROTONDA_', ln: 'RAYA_', vec: 'DIBUJO_'}[e.t]) + hash(JSON.stringify([e, tc, K])) + (R ? '_R' : '');
         if (!used.has(nb)) used.set(nb, {cod: nb, _prims: G(INF.primsElemento(e, f, K))});
         ent('INSERT', 'INF_ELEMENTOS', [['2', nb], ['10', OX + fx], ['20', Y(fy)], ['30', 0], ['41', sc], ['42', sc], ['43', sc], ['50', f3(-rot)]]);
         return;

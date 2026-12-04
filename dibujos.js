@@ -171,6 +171,19 @@ function gris(c) {
   return '#9a9a9a';
 }
 function agrisar(P) { return P.map(p => ({...p, fill: p.fill && p.fill !== 'none' ? gris(p.fill) : p.fill, stroke: p.stroke ? gris(p.stroke) : p.stroke})); }
+const SERV = {
+  'I-12': {txt: 'E', h: 0.32}, 'I-13': {txt: 'TELÉFONO', h: 0.07}, 'I-14': {plant: 'Ejemplo 30'}, 'I-15': {pic: 'PIC07'}, 'I-16': {plant: 'Ejemplo 27'},
+  'I-17': {txt: 'WC', h: 0.24}, 'I-18': {pic: 'PIC18'}, 'I-19': {pic: 'PIC13'}, 'I-20': {txt: 'CAMPING', h: 0.075}, 'I-21': {pic: 'PIC01'},
+  'I-22': {pic: 'PIC12'}, 'I-23': {txt: 'CASAS\nRODANTES', h: 0.07}, 'I-24': {plant: 'Ejemplo 23'}, 'I-25': {pic: 'PIC04'}, 'I-26': {txt: 'POLICÍA', h: 0.08}
+};
+function servicioDis(cod) {
+  const v = SERV[cod], fondo = {color: 'azul', forma: 'rect', w: 0.6, h: 0.9};
+  const p = v.plant && (window.INF_PLANTILLAS || []).find(x => x.nom === v.plant);
+  if (p) return JSON.parse(JSON.stringify({fondo: p.fondo, el: p.el}));
+  if (v.pic) return {fondo, el: [{t: 'g', cod: v.pic, x: 0, y: -0.13, tam: 0.45}]};
+  const ls = v.txt.split('\n'), h = v.h || 0.2;
+  return {fondo, el: ls.map((t, i) => ({t: 'txt', txt: t, x: 0, y: +(-0.13 + (i - (ls.length - 1) / 2) * h * 1.5).toFixed(3), h}))};
+}
 function prims(s, val, mirror, picS, soloBase, lay) {
   const P = prims0(s, val, mirror, picS, soloBase, lay);
   return (lay && lay.gris) || s._gris ? agrisar(P) : P;
@@ -178,6 +191,8 @@ function prims(s, val, mirror, picS, soloBase, lay) {
 function prims0(s, val, mirror, picS, soloBase, lay) {
   if (s._prims) return s._prims.map(p => ({...p}));          // dibujo ya armado (partes de informativas en el CAD)
   if (s.cod === 'INF') return window.INF ? window.INF.prims(lay && lay.dis) : [];   // señal informativa diseñada en el editor
+  // servicios (azules 0.60 x 0.90): con los pictogramas del catálogo, nunca con emojis
+  if (SERV[s.cod] && window.INF && !(lay && lay.txts)) return window.INF.prims(servicioDis(s.cod));
   if (s.d) {
     let P = decodificar(s).map(p => ({...p}));
     // PARE y CEDA EL PASO siguen en Arial negrita (pedido del usuario); el resto de las señales usa la letra DNV
@@ -325,5 +340,5 @@ function caja(s, val, mirror, picS, lay, rot = 0) {
   const H = SPAN(rot) / 2; x0 = Math.max(x0, -H); y0 = Math.max(y0, -H); x1 = Math.min(x1, H); y1 = Math.min(y1, H);
   const r = {x0, y0, x1, y1, w: x1 - x0, h: y1 - y0}; cajaCache.set(k, r); return r;
 }
-window.DIBUJO = {gris, agrisar, COL, ACI, prims, flecha, svgSen, pngSen, extras, FUENTES, caja, SPAN, svgDe};
+window.DIBUJO = {servicioDis, SERV, gris, agrisar, COL, ACI, prims, flecha, svgSen, pngSen, extras, FUENTES, caja, SPAN, svgDe};
 })();
