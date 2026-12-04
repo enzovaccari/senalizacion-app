@@ -72,8 +72,11 @@ async function dibujarEje(A) {
 }
 // señales sin ubicación: se ubican sobre el eje según su Km (y corridas al costado según su lado)
 async function ubicarPorKm() {
-  const A = A_, eje = await A.ejeProy();
-  if (!eje) { A.toast(A.proy().ruta ? 'Esta ruta todavía no tiene postes calibrados' : 'Poné el número de ruta en el proyecto'); return; }
+  const A = A_, p = A.proy();
+  // sin número de ruta (por ejemplo un DXF cuyo nombre no sigue la nomenclatura): se pregunta acá mismo
+  if (!String(p.ruta || '').trim()) { const r = prompt('¿Qué ruta es este proyecto? (número, ej. 15)'); if (!r || !r.trim()) return; p.ruta = r.trim(); A.save(); }
+  const eje = await A.ejeProy();
+  if (!eje) { A.toast(`La Ruta ${p.ruta} no está en los datos de postes kilométricos de la DNV: las señales se ubican con ＋ Agregar señal o arrastrándolas`); return; }
   let n = 0, no = 0; const vistos = new Map();
   window.APP.todasSenales(A.proy()).filter(i => !tieneGps(i)).forEach(it => {
     // si hay varias en el mismo Km y lado, se separan 6 m para que se vean todas
@@ -82,7 +85,7 @@ async function ubicarPorKm() {
     if (q) { it.lat = q.lat; it.lon = q.lon; it.ubic = 'km'; n++; } else no++;
   });
   A.save(); dibujar(A); ajustar();
-  A.toast(n ? `${n} señales ubicadas por su Km (se ven más claras hasta que las confirmes en ruta)${no ? ` · ${no} fuera de los tramos con postes` : ''}` : 'No hay señales para ubicar en tramos con postes');
+  A.toast(n ? `${n} señales ubicadas por su Km (se ven más claras hasta que las confirmes en ruta)${no ? ` · ${no} quedaron sin ubicar: su Km cae donde la DNV no tiene postes en la Ruta ${p.ruta}` : ''}` : `Ninguna se pudo ubicar: los Km del proyecto caen donde la DNV no tiene postes en la Ruta ${p.ruta} (revisá que el número de ruta sea el correcto)`);
 }
 function dibujar(A) {
   const L = window.L, p = A.proy();
