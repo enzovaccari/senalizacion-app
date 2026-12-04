@@ -98,11 +98,11 @@ function dibujar(A) {
     const aprox = it.ubic === 'km';   // ubicada por su progresiva (aproximada): se ve más clara hasta que la confirmen
     const icon = L.divIcon({className: 'mk' + (aprox ? ' mkAprox' : ''), html: svg + `<b>${aprox ? '≈ ' : ''}${esc(A.rotulo(it))}</b>`, iconSize: [34, 34], iconAnchor: [17, 17]});
     const m = L.marker([+it.lat, +it.lon], {icon, draggable: true, title: `${it.prog || ''} ${it.cod}`}).addTo(capa);
-    const filas = [['Km', it.prog], ['Lámina', it._lam ? ((A.proy().laminas || []).find(l => l.id === it._lam) || {}).nombre : ''], ['Lado', A.LADOS[it.lado]], ['Señal', it.cod + ' — ' + s.nom], ['Valor', it.cod === 'INF' ? '' : it.val], ['Texto', it.ley], ['Qué hacer', it.est], ['Medidas', it.med], ['Obs.', it.obs]].filter(r => r[1]);
+    const filas = [['Km', it.prog + (it.kmMapa && it.kmMapa !== it.prog ? ` (mapa: ${it.kmMapa})` : '')], ['Lámina', it._lam ? ((A.proy().laminas || []).find(l => l.id === it._lam) || {}).nombre : ''], ['Lado', A.LADOS[it.lado]], ['Señal', it.cod + ' — ' + s.nom], ['Valor', it.cod === 'INF' ? '' : it.val], ['Texto', it.ley], ['Qué hacer', it.est], ['Medidas', it.med], ['Obs.', it.obs]].filter(r => r[1]);
     m.bindPopup(() => `<div class="mpop"><table>${filas.map(([a, b]) => `<tr><td><b>${esc(a)}</b></td><td>${esc(b).replace(/\n/g, '<br>')}</td></tr>`).join('')}</table>
-      <div class="row"><button data-ed="${esc(it.id)}">Editar</button><a href="https://www.google.com/maps/search/?api=1&query=${(+it.lat).toFixed(6)},${(+it.lon).toFixed(6)}" target="_blank" rel="noopener">Google Maps</a></div>
+      <div class="row"><button data-ed="${esc(it.id)}">Editar</button>${pk ? '' : `<button data-km="${esc(it.id)}">Cambiar Km</button>`}<a href="https://www.google.com/maps/search/?api=1&query=${(+it.lat).toFixed(6)},${(+it.lon).toFixed(6)}" target="_blank" rel="noopener">Google Maps</a></div>
       <small style="color:#666">Arrastrá la señal para corregir su ubicación.</small></div>`);
-    m.on('dragend', async () => { const q = m.getLatLng(); it.lat = +q.lat.toFixed(7); it.lon = +q.lng.toFixed(7); it.ubic = 'mapa'; A.save(); const antes = it.prog, t = it.cod === 'PK' ? false : await A.actualizarKm(it, true); A.toast(t ? `Km ${antes || '—'} → ${t}` : 'Ubicación corregida (fuera del eje de la ruta: el Km no cambió)'); dibujar(A); });
+    m.on('dragend', async () => { const q = m.getLatLng(); it.lat = +q.lat.toFixed(7); it.lon = +q.lng.toFixed(7); it.ubic = 'mapa'; A.save(); const antes = it.prog, t = it.cod === 'PK' ? false : await A.actualizarKm(it, true); if (t) { delete it.kmMano; delete it.kmMapa; } A.toast(t ? `Km ${antes || '—'} → ${t}` : 'Ubicación corregida (fuera del eje de la ruta: el Km no cambió)'); dibujar(A); });
   });
   const sin = T.filter(i => !tieneGps(i)).length;
   $('#mTit').textContent = `Mapa · ${T.length - sin} señales ubicadas${sin ? ` · ${sin} sin ubicación` : ''}`;
@@ -169,7 +169,16 @@ window.abrirMapa = async A => {
       const it = ubicar; A.actualizarKm(it).then(t => A.toast(t ? 'Señal ubicada · Km ' + t : 'Señal ubicada: arrastrala para afinar'));
       ubicar = null; $('#mAviso').style.display = 'none'; dibujar(A);
     });
-    d.addEventListener('click', ev => { const b = ev.target.closest('[data-ed]'); if (!b) return; const it = A.proy().items.find(i => i.id === b.dataset.ed); if (it) { d.close(); A.cargar(it); return; } const ls = window.APP.todasSenales(A.proy()).find(i => i.id === b.dataset.ed); const l = ls && (A.proy().laminas || []).find(x => x.id === ls._lam); if (l) { d.close(); window.LAM.editar(l); } });
+    d.addEventListener('click', async ev => {
+    const k = ev.target.closest('[data-km]'); if (!k) return;
+    const it = window.APP.todasSenales(A.proy()).find(i => i.id === k.dataset.km); if (!it) return;
+    // la progresiva a mano (ej. la del odómetro): la señal no se mueve; el Km que da el mapa queda anotado aparte
+    const r = it.lat != null && A.kmDe ? await A.kmDe(+it.lat, +it.lon) : null;
+    const nuevo = prompt(`Km de esta señal (la señal no se mueve en el mapa)${r ? `\nSegún el mapa: ${window.GEO.texto(r.km)}` : ''}`, it.prog || ''); if (nuevo == null || !nuevo.trim()) return;
+    if (r) it.kmMapa = window.GEO.texto(r.km);
+    it.prog = nuevo.trim(); it.kmAuto = false; it.kmMano = true; A.save(); A.renderTabla && A.renderTabla(); dibujar(A); A.toast('Km ' + it.prog + ' (a mano)');
+  });
+  d.addEventListener('click', ev => { const b = ev.target.closest('[data-ed]'); if (!b) return; const it = A.proy().items.find(i => i.id === b.dataset.ed); if (it) { d.close(); A.cargar(it); return; } const ls = window.APP.todasSenales(A.proy()).find(i => i.id === b.dataset.ed); const l = ls && (A.proy().laminas || []).find(x => x.id === ls._lam); if (l) { d.close(); window.LAM.editar(l); } });
   }
   setTimeout(() => mapa.invalidateSize(), 50);
   ubicar = null; agregar = false; $('#mNueva').setAttribute('aria-pressed', 'false'); $('#mAviso').style.display = 'none';

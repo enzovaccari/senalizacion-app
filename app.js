@@ -900,7 +900,7 @@ async function nuevaEn(lat, lon) {
 }
 
 $('#btnLam').onclick = () => window.LAM.lista();
-$('#btnMapa').onclick = () => window.abrirMapa({nuevaEn, kmDe, proy, sen, svgSen, espejo, picDe, LADOS, rotulo: rotuloMapa, ejeProy, actualizarKm, progNum, renderTabla, save: () => { save(); renderTabla(); }, toast, cargar, editando: () => F.edit ? proy().items.find(i => i.id === F.edit) : null});
+$('#btnMapa').onclick = () => window.abrirMapa({nuevaEn, kmDe, renderTabla, proy, sen, svgSen, espejo, picDe, LADOS, rotulo: rotuloMapa, ejeProy, actualizarKm, progNum, renderTabla, save: () => { save(); renderTabla(); }, toast, cargar, editando: () => F.edit ? proy().items.find(i => i.id === F.edit) : null});
 
 /* ---------- arranque ---------- */
 segSet('#segLado', F.lado); renderLetras();
