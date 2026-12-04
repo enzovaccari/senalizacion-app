@@ -102,7 +102,7 @@ function dibujar(A) {
     m.bindPopup(() => `<div class="mpop"><table>${filas.map(([a, b]) => `<tr><td><b>${esc(a)}</b></td><td>${esc(b).replace(/\n/g, '<br>')}</td></tr>`).join('')}</table>
       <div class="row"><button data-ed="${esc(it.id)}">Editar</button><a href="https://www.google.com/maps/search/?api=1&query=${(+it.lat).toFixed(6)},${(+it.lon).toFixed(6)}" target="_blank" rel="noopener">Google Maps</a></div>
       <small style="color:#666">Arrastrá la señal para corregir su ubicación.</small></div>`);
-    m.on('dragend', async () => { const q = m.getLatLng(); it.lat = +q.lat.toFixed(7); it.lon = +q.lng.toFixed(7); it.ubic = 'mapa'; A.save(); const t = await A.actualizarKm(it); A.toast(t ? 'Ubicación corregida · Km ' + t : 'Ubicación corregida'); dibujar(A); });
+    m.on('dragend', async () => { const q = m.getLatLng(); it.lat = +q.lat.toFixed(7); it.lon = +q.lng.toFixed(7); it.ubic = 'mapa'; A.save(); const antes = it.prog, t = it.cod === 'PK' ? false : await A.actualizarKm(it, true); A.toast(t ? `Km ${antes || '—'} → ${t}` : 'Ubicación corregida (fuera del eje de la ruta: el Km no cambió)'); dibujar(A); });
   });
   const sin = T.filter(i => !tieneGps(i)).length;
   $('#mTit').textContent = `Mapa · ${T.length - sin} señales ubicadas${sin ? ` · ${sin} sin ubicación` : ''}`;

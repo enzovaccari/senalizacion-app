@@ -244,8 +244,9 @@ async function kmDe(lat, lon) {
   const e = await ejeProy(), r = e && window.GEO.km(e, lat, lon); return r && r.dist < 150 ? r : null;
 }
 // una señal movida (GPS o mapa): si su Km venía del GPS, se recalcula; si lo escribieron a mano, se respeta
-async function actualizarKm(it) {
-  if (!it.kmAuto || it.lat == null) return false;
+// forzar = la señal se movió a mano en el mapa: la progresiva pasa a ser la del lugar nuevo
+async function actualizarKm(it, forzar) {
+  if ((!it.kmAuto && !forzar) || it.lat == null) return false;
   const r = await kmDe(+it.lat, +it.lon); if (!r) return false;
   if (it._lam && r.lado) it.lado = r.lado;   // señal de lámina movida en el mapa: también toma el lado
   const t = window.GEO.texto(r.km); if (t === it.prog) return false;
