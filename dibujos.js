@@ -297,6 +297,7 @@ function svgDe(P) {
   }).join('');
 }
 const pngCache = new Map();
+const letraLista = () => { try { return !document.fonts || document.fonts.check('20px DNV'); } catch (e) { return true; } };
 function pngSen(s, val, mirror, picS, lay, rot = 0) {
   const k = s.cod + '|' + (val || '') + '|' + (mirror ? 1 : 0) + '|' + (picS ? picS.cod + (picS._esp ? '~' : '') : '') + '|' + (lay ? JSON.stringify(lay) : '') + '|' + (+rot || 0);
   if (pngCache.has(k)) return pngCache.get(k);
@@ -316,7 +317,8 @@ function pngSen(s, val, mirror, picS, lay, rot = 0) {
     if (p.fill) { c.fillStyle = p.fill; c.fill(); }
     if (p.stroke) { c.strokeStyle = p.stroke; c.lineWidth = p.w || 1; c.stroke(); }
   }
-  const d = cv.toDataURL('image/png'); pngCache.set(k, d); return d;
+  // si la letra DNV todavía no cargó, el dibujo salió con otra letra: no se guarda, así se vuelve a dibujar bien
+  const d = cv.toDataURL('image/png'); if (letraLista()) pngCache.set(k, d); return d;
 }
 // caja visible de la señal (en unidades del dibujo, -52..52), para que la planilla la ajuste a su casillero
 const cajaCache = new Map();
@@ -340,5 +342,5 @@ function caja(s, val, mirror, picS, lay, rot = 0) {
   const H = SPAN(rot) / 2; x0 = Math.max(x0, -H); y0 = Math.max(y0, -H); x1 = Math.min(x1, H); y1 = Math.min(y1, H);
   const r = {x0, y0, x1, y1, w: x1 - x0, h: y1 - y0}; cajaCache.set(k, r); return r;
 }
-window.DIBUJO = {servicioDis, SERV, gris, agrisar, COL, ACI, prims, flecha, svgSen, pngSen, extras, FUENTES, caja, SPAN, svgDe};
+window.DIBUJO = {letraLista, servicioDis, SERV, gris, agrisar, COL, ACI, prims, flecha, svgSen, pngSen, extras, FUENTES, caja, SPAN, svgDe};
 })();

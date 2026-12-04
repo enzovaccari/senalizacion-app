@@ -68,7 +68,7 @@ function mover(e, dx, dy) {
 const pngCache = new Map();
 function png(e) {
   const k = JSON.stringify([e.cod, e.val, e.pic, e.lay, e.rot, e.esp, e.est === 'R']);
-  if (!pngCache.has(k)) { const s = A().sen(e.cod), it = itDe(e); pngCache.set(k, window.DIBUJO.pngSen(s, it.val, false, it.pic ? {...A().sen(it.pic), _esp: it.esp} : null, it.lay, it.rot)); if (pngCache.size > 300) pngCache.delete(pngCache.keys().next().value); }
+  if (!pngCache.has(k)) { const s = A().sen(e.cod), it = itDe(e), d = window.DIBUJO.pngSen(s, it.val, false, it.pic ? {...A().sen(it.pic), _esp: it.esp} : null, it.lay, it.rot); if (!window.DIBUJO.letraLista()) return d; pngCache.set(k, d); if (pngCache.size > 300) pngCache.delete(pngCache.keys().next().value); }
   return pngCache.get(k);
 }
 function svgTexto(p) {
