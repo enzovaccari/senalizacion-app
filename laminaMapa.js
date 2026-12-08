@@ -211,6 +211,32 @@ function semejanza(P, W) {   // P: puntos de la hoja (x, -y), W: metros (este, n
   const ar = nr / d, ai = ni / d;
   return {ar, ai, br: wm[0] - (ar * pm[0] - ai * pm[1]), bi: wm[1] - (ar * pm[1] + ai * pm[0]), esc: Math.hypot(ar, ai)};
 }
+// lámina esquemática: el Km sale de la altura en la hoja (recta ajustada con las señales que tienen Km) y el costado,
+// del corrimiento respecto de la ruta dibujada, con la misma escala; las que tienen Km conservan el suyo
+function esquema(p, lam, eje, ref, sens) {
+  const GEO = window.GEO, pn = window.__app.progNum;
+  const ck = sens.filter(e => !e.kmAuto && !isNaN(pn(e.prog)));
+  if (ck.length < 2) return null;
+  const n = ck.length, my = ck.reduce((a, e) => a + e.y, 0) / n, mk = ck.reduce((a, e) => a + pn(e.prog), 0) / n;
+  let sxy = 0, sxx = 0; ck.forEach(e => { sxy += (e.y - my) * (pn(e.prog) - mk); sxx += (e.y - my) ** 2; });
+  if (sxx < 1) return null;
+  const b = sxy / sxx, esc = Math.abs(b);   // metros de ruta por mm de hoja
+  if (esc < 0.1 || esc > 25) return null;
+  const kmDe = y => mk + b * (y - my);
+  // la ruta en la hoja: entre las señales de la izquierda y las de la derecha
+  const xs = s => ck.filter(e => (e.lado || 'D').includes(s)).map(e => e.x), xi = xs('I'), xd = xs('D');
+  const med = a => { const c = [...a].sort((u, v) => u - v); return c[Math.floor(c.length / 2)]; };
+  const x0 = xi.length && xd.length ? (Math.max(...xi.filter(x => x < med(xd))) + Math.min(...xd.filter(x => x > med(xi)))) / 2 || (med(xi) + med(xd)) / 2 : med(ck.map(e => e.x));
+  const der = b < 0 ? 1 : -1;   // el Km crece hacia arriba de la hoja: la derecha de la ruta es +x
+  const aGeo = (x, y, e) => {
+    const m0 = e && !e.kmAuto && !isNaN(pn(e.prog)) ? pn(e.prog) : kmDe(y), md = ref ? GEO.aDnv(ref, m0) : m0;
+    const a = GEO.punto(eje, md, 'A'), c = GEO.punto(eje, md + 5, 'A'); if (!a || !c) return null;
+    const kx = K * Math.cos(a.lat * Math.PI / 180), ex = (c.lon - a.lon) * kx, ey = (c.lat - a.lat) * K, L = Math.hypot(ex, ey) || 1;
+    let lat = (x - x0) * der * esc; lat = Math.sign(lat || 1) * Math.min(150, Math.max(6, Math.abs(lat)));   // al costado, nunca sobre el eje
+    return [+(a.lat + (-ex / L) * lat / K).toFixed(7), +(a.lon + (ey / L) * lat / kx).toFixed(7)];
+  };
+  return {aGeo, apoyos: n, de: n, err: null, escala: Math.round(1000 * esc), esquema: true};
+}
 const aplicar = (T, [x, y]) => [T.ar * x - T.ai * y + T.br, T.ar * y + T.ai * x + T.bi];
 async function georref(p, lam) {
   const GEO = window.GEO, pn = window.__app.progNum, eje = p.ruta ? await GEO.cargar(p.ruta) : null; if (!eje) return null;
@@ -232,8 +258,8 @@ async function georref(p, lam) {
     const inl = ap.map((_, k) => k).filter(k => { const w = aplicar(T, P[k]); return Math.hypot(w[0] - W[k][0], w[1] - W[k][1]) < 25; });
     if (!mejor || inl.length > mejor.inl.length) mejor = {T, inl};
   }
-  // tiene que estar a escala: al menos la mitad de las señales con Km cierran (las láminas tipo, esquemáticas, no: van por Km)
-  if (!mejor || mejor.inl.length < 2 || (ap.length > 2 && (mejor.inl.length < 3 || mejor.inl.length < ap.length * 0.5))) return null;
+  // tiene que estar a escala: al menos la mitad de las señales con Km cierran; si no, es esquemática (lámina tipo)
+  if (!mejor || mejor.inl.length < 2 || (ap.length > 2 && (mejor.inl.length < 3 || mejor.inl.length < ap.length * 0.5))) return esquema(p, lam, eje, ref, sens);
   const T = semejanza(mejor.inl.map(k => P[k]), mejor.inl.map(k => W[k]));
   const err = Math.max(...mejor.inl.map(k => { const w = aplicar(T, P[k]); return Math.hypot(w[0] - W[k][0], w[1] - W[k][1]); }));
   // control con las filas de la planilla: la lámina tiene que caer cerca de su lugar en la planilla

@@ -144,7 +144,7 @@ async function ubicarPorKm() {
   for (const l of (p.laminas || [])) {
     const pend = l.el.filter(e => e.t === 'sen' && !e.demarcacion && !tieneGps(e)); if (!pend.length || !window.LAMAPA) continue;
     const g = await window.LAMAPA.georref(p, l); if (!g) continue;
-    pend.forEach(e => { const [la, lo] = g.aGeo(e.x, e.y); e.lat = la; e.lon = lo; e.ubic = 'km'; n++; });
+    pend.forEach(e => { const q = g.aGeo(e.x, e.y, e); if (!q) return; e.lat = q[0]; e.lon = q[1]; e.ubic = 'km'; n++; });
     nl++; l.georref = {apoyos: g.apoyos, err: g.err, escala: g.escala};
   }
   if (nl) A.toast(`${nl} lámina${nl > 1 ? 's' : ''} ubicada${nl > 1 ? 's' : ''} en el mapa con sus señales de referencia`);
@@ -309,7 +309,7 @@ window.abrirMapa = async A => {
   try { await cargarLeaflet(); } catch (e) { d.close(); A.toast('El mapa necesita internet la primera vez'); return; }
   const L = window.L;
   if (!mapa) {
-    mapa = L.map('mMapa', {zoomControl: true});
+    mapa = L.map('mMapa', {zoomControl: true}); window.__mapa = mapa;   // para pruebas
     const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, attribution: '© OpenStreetMap'}).addTo(mapa);
     const sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {maxZoom: 19, attribution: 'Imágenes © Esri'});
     L.control.layers({'Mapa (OpenStreetMap)': osm, 'Satélite': sat}).addTo(mapa);
