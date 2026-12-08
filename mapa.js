@@ -281,7 +281,7 @@ window.abrirMapa = async A => {
       if (agregar) { agregar = false; $('#mNueva').setAttribute('aria-pressed', 'false'); $('#mAviso').style.display = 'none'; $('#dMapa').close(); A_.nuevaEn(ev.latlng.lat, ev.latlng.lng); return; }
       if (!ubicar) return;
       ubicar.lat = +ev.latlng.lat.toFixed(7); ubicar.lon = +ev.latlng.lng.toFixed(7); ubicar.ubic = 'mapa'; A.save();
-      const it = ubicar; A.actualizarKm(it).then(t => A.toast(t ? 'Señal ubicada · Km ' + t : `Señal ubicada (Km ${it.prog || '—'}): arrastrala para afinar`));
+      const it = ubicar; A.actualizarKm(it, it.cod !== 'PK' && isNaN(A.progNum(it.prog))).then(t => A.toast(t ? 'Señal ubicada · Km ' + t : `Señal ubicada (Km ${it.prog || '—'}): arrastrala para afinar`));
       ubicar = null; $('#mAviso').style.display = 'none'; dibujar(A);
     });
     d.addEventListener('click', async ev => {
