@@ -1,0 +1,202 @@
+// Lámina en planta a partir de una zona marcada en el mapa (rotonda, empalme, cruce):
+// calzadas del trazado de OpenStreetMap (con su ancho), bordes y eje discontinuo, y las señales donde se ubicaron en el mapa.
+// Las señales de la zona dejan de ser filas de la planilla: pasan a la lámina, que va intercalada en su Km.
+(() => {
+'use strict';
+const K = 111320;
+const NO_CALLE = /^(footway|path|cycleway|pedestrian|steps|track|bridleway|construction|proposed|corridor|platform|bus_stop|elevator|raceway|abandoned|razed)$/;
+const ANCHO = {motorway: 10.5, trunk: 7.2, primary: 7.2, secondary: 7, tertiary: 6.5, unclassified: 6, residential: 6, living_street: 5, service: 4, road: 6};
+
+/* ---------- trazado de OpenStreetMap: con internet se baja (y queda guardado); sin internet, lo guardado ---------- */
+const CACHE = 'senal-osm';
+const clave = b => `https://osm.senal/${b.s.toFixed(4)},${b.w.toFixed(4)},${b.n.toFixed(4)},${b.e.toFixed(4)}`;
+const contiene = (a, b) => a.s <= b.s && a.w <= b.w && a.n >= b.n && a.e >= b.e;
+function indice() { try { return JSON.parse(localStorage.getItem('senal-osm-idx') || '[]'); } catch (e) { return []; } }
+function guardarIndice(ix) { try { localStorage.setItem('senal-osm-idx', JSON.stringify(ix.slice(-200))); } catch (e) {} }
+async function bajarOSM(b) {
+  const q = `[out:json][timeout:25];way["highway"](${b.s},${b.w},${b.n},${b.e});out tags geom;`;
+  const ctl = new AbortController(); setTimeout(() => ctl.abort(), 30000);
+  const r = await fetch('https://overpass-api.de/api/interpreter', {method: 'POST', body: 'data=' + encodeURIComponent(q), signal: ctl.signal});
+  if (!r.ok) throw new Error('OSM ' + r.status);
+  const j = await r.json();
+  const ways = (j.elements || []).filter(w => w.geometry && w.tags && w.tags.highway && !NO_CALLE.test(w.tags.highway))
+    .map(w => ({id: w.id, tags: {highway: w.tags.highway, junction: w.tags.junction, oneway: w.tags.oneway, lanes: w.tags.lanes, width: w.tags.width, ref: w.tags.ref, name: w.tags.name}, g: w.geometry.map(p => [+p.lat.toFixed(6), +p.lon.toFixed(6)])}));
+  try { const c = await caches.open(CACHE); await c.put(clave(b), new Response(JSON.stringify(ways), {headers: {'Content-Type': 'application/json'}})); const ix = indice().filter(x => !contiene(b, x)); ix.push(b); guardarIndice(ix); } catch (e) {}
+  return ways;
+}
+async function guardado(b) {
+  for (const x of indice()) if (contiene(x, b)) { try { const r = await (await caches.open(CACHE)).match(clave(x)); if (r) return {ways: await r.json(), bbox: x}; } catch (e) {} }
+  return null;
+}
+// trazado de la zona: guardado si lo hay; si no, se baja (con internet); si nada, null
+async function trazado(b) {
+  const g = await guardado(b); if (g) return g.ways;
+  if (!navigator.onLine) return null;
+  const m = 0.004; try { return await bajarOSM({s: b.s - m, w: b.w - m, n: b.n + m, e: b.e + m}); } catch (e) { return null; }
+}
+// para "Bajar mapa de la ruta": el trazado a lo largo del tramo, en recuadros de ~5 km
+async function bajarTramo(pts, aviso) {
+  if (!pts.length || !navigator.onLine) return 0;
+  const cajas = [], P = 0.045, m = 0.006;
+  for (const [la, lo] of pts) { const s = Math.floor(la / P) * P, w = Math.floor(lo / P) * P; const k = s + ',' + w; if (!cajas.some(c => c.k === k)) cajas.push({k, s: s - m, w: w - m, n: s + P + m, e: w + P + m}); }
+  let n = 0;
+  for (const c of cajas.slice(0, 40)) {
+    if (await guardado(c)) { n++; continue; }
+    try { await bajarOSM(c); n++; } catch (e) {}
+    if (aviso) aviso(n, cajas.length);
+    await new Promise(r => setTimeout(r, 1200));   // de a uno, sin apurar al servidor de OpenStreetMap
+  }
+  return n;
+}
+
+/* ---------- geometría ---------- */
+function ancho(t) {
+  const w = parseFloat(String(t.width || '').replace(',', '.')); if (w > 2 && w < 40) return w;
+  const ln = parseInt(t.lanes, 10);
+  if (t.junction === 'roundabout' || t.junction === 'circular') return ln > 0 ? ln * 3.75 + 1 : 7.5;
+  if (ln > 0) return ln * 3.5;
+  const h = String(t.highway).replace(/_link$/, '');
+  if (/_link$/.test(t.highway)) return 4.5;
+  if (t.oneway === 'yes' && (h === 'motorway' || h === 'trunk')) return 7.2;
+  return ANCHO[h] || 6;
+}
+function rdp(P, tol) {
+  if (P.length < 3) return P;
+  const keep = new Uint8Array(P.length); keep[0] = keep[P.length - 1] = 1; const pila = [[0, P.length - 1]];
+  while (pila.length) {
+    const [a, b] = pila.pop(); let md = 0, mi = -1; const [x1, y1] = P[a], [x2, y2] = P[b], dx = x2 - x1, dy = y2 - y1, L = Math.hypot(dx, dy) || 1e-9;
+    for (let i = a + 1; i < b; i++) { const d = Math.abs(dy * P[i][0] - dx * P[i][1] + x2 * y1 - y2 * x1) / L; if (d > md) { md = d; mi = i; } }
+    if (md > tol) { keep[mi] = 1; pila.push([a, mi], [mi, b]); }
+  }
+  return P.filter((_, i) => keep[i]);
+}
+// anillo cerrado: se parte en el punto más lejano del inicio y se simplifica cada mitad (si no, se reduce a 2 puntos)
+function rdpAnillo(P, tol) {
+  if (P.length < 4) return P;
+  let k = 0, md = -1; P.forEach((q, i) => { const d = Math.hypot(q[0] - P[0][0], q[1] - P[0][1]); if (d > md) { md = d; k = i; } });
+  return [...rdp(P.slice(0, k + 1), tol), ...rdp([...P.slice(k), P[0]], tol).slice(1, -1)];
+}
+// contornos de la calzada (marching squares sobre la imagen de las calles pintadas con su ancho)
+function contornos(G, W, H) {
+  const at = (x, y) => (x < 0 || y < 0 || x >= W || y >= H) ? 0 : G[y * W + x];
+  const seg = [];
+  for (let y = -1; y < H; y++) for (let x = -1; x < W; x++) {
+    const tl = at(x, y), tr = at(x + 1, y), br = at(x + 1, y + 1), bl = at(x, y + 1), c = tl * 8 + tr * 4 + br * 2 + bl;
+    if (c === 0 || c === 15) continue;
+    const T = [x + 0.5, y], R = [x + 1, y + 0.5], B = [x + 0.5, y + 1], L = [x, y + 0.5];
+    const s = {1: [[L, B]], 2: [[B, R]], 3: [[L, R]], 4: [[T, R]], 5: [[L, T], [B, R]], 6: [[T, B]], 7: [[L, T]], 8: [[L, T]], 9: [[T, B]], 10: [[T, R], [L, B]], 11: [[T, R]], 12: [[L, R]], 13: [[B, R]], 14: [[L, B]]}[c];
+    for (const q of s) seg.push(q);
+  }
+  // se encadenan los segmentos en polilíneas cerradas
+  const k = p => p[0] * 2 + ',' + p[1] * 2, ady = new Map();
+  seg.forEach((s, i) => { for (const p of s) { const kk = k(p); if (!ady.has(kk)) ady.set(kk, []); ady.get(kk).push(i); } });
+  const usado = new Uint8Array(seg.length), out = [];
+  for (let i = 0; i < seg.length; i++) {
+    if (usado[i]) continue; usado[i] = 1;
+    const anillo = [seg[i][0], seg[i][1]];
+    for (;;) {
+      const fin = anillo[anillo.length - 1], cs = (ady.get(k(fin)) || []).filter(j => !usado[j]); if (!cs.length) break;
+      const j = cs[0]; usado[j] = 1; const s = seg[j]; anillo.push(k(s[0]) === k(fin) ? s[1] : s[0]);
+    }
+    if (anillo.length > 3) out.push(anillo);
+  }
+  return out;
+}
+
+/* ---------- la lámina ---------- */
+// b: {s, w, n, e} (zona marcada); devuelve {lam, ids} o lanza un error con el motivo
+async function crear(p, b, opciones = {}) {
+  const A = window.APP, GEO = window.GEO, pn = window.__app.progNum;
+  const la0 = (b.s + b.n) / 2, lo0 = (b.w + b.e) / 2, kx = K * Math.cos(la0 * Math.PI / 180);
+  const xy = (la, lo) => [(lo - lo0) * kx, (la - la0) * K];
+  const dentro = (la, lo) => la >= b.s && la <= b.n && lo >= b.w && lo <= b.e;
+  const eje = p.ruta ? await GEO.cargar(p.ruta) : null;
+  // dirección de la ruta del proyecto en la zona: la lámina se gira para que la progresiva avance hacia arriba
+  let phi = 0;
+  const rc = eje && GEO.km(eje, la0, lo0, true);
+  if (rc && rc.dist < 800) { const a = GEO.punto(eje, rc.km - 60, 'A'), c = GEO.punto(eje, rc.km + 60, 'A'); if (a && c) { const [x1, y1] = xy(a.lat, a.lon), [x2, y2] = xy(c.lat, c.lon); phi = Math.atan2(x2 - x1, y2 - y1); } }
+  else if (eje) { const en = []; eje.tramos.forEach(q => q.forEach(pt => { if (dentro(pt[0], pt[1])) en.push(pt); })); en.sort((a, c) => a[2] - c[2]);
+    if (en.length > 1) { const [x1, y1] = xy(en[0][0], en[0][1]), [x2, y2] = xy(en[en.length - 1][0], en[en.length - 1][1]); if (Math.hypot(x2 - x1, y2 - y1) > 20) phi = Math.atan2(x2 - x1, y2 - y1); } }
+  const cf = Math.cos(phi), sf = Math.sin(phi), rot = ([x, y]) => [x * cf - y * sf, x * sf + y * cf];
+  // la zona girada
+  const esq = [[b.s, b.w], [b.s, b.e], [b.n, b.w], [b.n, b.e]].map(([la, lo]) => rot(xy(la, lo)));
+  let u0 = Math.min(...esq.map(q => q[0])), u1 = Math.max(...esq.map(q => q[0])), v0 = Math.min(...esq.map(q => q[1])), v1 = Math.max(...esq.map(q => q[1]));
+  // al girar, el recuadro crece: se ajusta a las señales de la zona con un margen (así la escala es la más grande posible)
+  const ss = p.items.filter(i => i.cod !== 'PK' && i.lat != null && dentro(+i.lat, +i.lon)).map(i => rot(xy(+i.lat, +i.lon)));
+  if (ss.length) {
+    const m0 = 45, cu = [Math.min(...ss.map(q => q[0])) - m0, Math.max(...ss.map(q => q[0])) + m0], cv = [Math.min(...ss.map(q => q[1])) - m0, Math.max(...ss.map(q => q[1])) + m0];
+    const fit = (a, b, lo, hi, min) => { let x = Math.max(a, lo), y = Math.min(b, hi); if (y - x < min) { const c = (x + y) / 2; x = Math.max(lo, c - min / 2); y = Math.min(hi, c + min / 2); } return [x, y]; };
+    [u0, u1] = fit(cu[0], cu[1], u0, u1, 80); [v0, v1] = fit(cv[0], cv[1], v0, v1, 100);
+  }
+  const Wm = u1 - u0, Hm = v1 - v0; if (Wm < 15 || Hm < 15) throw new Error('La zona es muy chica: marcá un recuadro más grande');
+  // escala: la más grande "redonda" que entra en la hoja (área de dibujo 190 x 244 mm, arriba queda lugar para el título)
+  const AW = 184, AH = 222, X0 = 105, Y0 = 141;
+  const N = [200, 250, 300, 400, 500, 600, 750, 1000, 1250, 1500, 2000, 2500, 3000, 4000, 5000, 7500, 10000].find(n => Wm * 1000 / n <= AW && Hm * 1000 / n <= AH);
+  if (!N) throw new Error('La zona es muy grande para una lámina: marcá un recuadro más chico (hasta unos 1.5 km)');
+  const s = 1000 / N, uc = (u0 + u1) / 2, vc = (v0 + v1) / 2;
+  const pag = ([u, v]) => [+(X0 + (u - uc) * s).toFixed(2), +(Y0 - (v - vc) * s).toFixed(2)];
+  const deGeo = (la, lo) => pag(rot(xy(la, lo)));
+  const el = [];
+  // calles: OpenStreetMap; si no hay, el eje DNV de la ruta
+  let ways = await trazado(b), fuente = 'OpenStreetMap';
+  if (!ways || !ways.length) {
+    ways = []; fuente = 'eje DNV (sin trazado de OpenStreetMap guardado para esta zona)';
+    if (eje) eje.tramos.forEach(q => { const g = q.filter(pt => pt[0] > b.s - 0.003 && pt[0] < b.n + 0.003 && pt[1] > b.w - 0.003 && pt[1] < b.e + 0.003).map(pt => [pt[0], pt[1]]); if (g.length > 1) ways.push({tags: {highway: 'primary', ref: String(p.ruta)}, g}); });
+  }
+  if (ways.length) {
+    // las calles se pintan con su ancho en una imagen de la zona (en metros), y se sacan los bordes
+    const r = Math.max(0.2, Math.max(Wm, Hm) / 1600), W = Math.ceil(Wm / r) + 1, H = Math.ceil(Hm / r) + 1;
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const c = cv.getContext('2d');
+    const px = ([u, v]) => [(u - u0) / r, (v1 - v) / r];
+    c.lineCap = 'round'; c.lineJoin = 'round'; c.strokeStyle = '#000';
+    for (const w of ways) { c.lineWidth = ancho(w.tags) / r; c.beginPath(); w.g.forEach(([la, lo], i) => { const [x, y] = px(rot(xy(la, lo))); i ? c.lineTo(x, y) : c.moveTo(x, y); }); c.stroke(); }
+    const img = c.getImageData(0, 0, W, H).data, G = new Uint8Array(W * H); for (let i = 0; i < W * H; i++) G[i] = img[i * 4 + 3] > 127 ? 1 : 0;
+    const aPag = ([x, y]) => pag([u0 + x * r, v1 - y * r]);
+    const anillos = contornos(G, W, H).map(a => rdpAnillo(a, 0.35 / r)).filter(a => a.length > 2);
+    // calzada gris (con los huecos: islas de rotondas)
+    const rings = anillos.filter(a => a.length > 3).map(a => a.map(aPag));
+    if (rings.length) el.push({t: 'pol', rings, c: '#939598'});
+    // bordes de calzada: los contornos, sin los tramos que corren por el borde de la zona
+    const enBorde = ([x, y]) => x <= 0.6 || y <= 0.6 || x >= W - 1.6 || y >= H - 1.6;
+    for (const a of anillos) {
+      let cur = [];
+      const cierra = [...a, a[0]];
+      for (let i = 0; i < cierra.length; i++) {
+        const q = cierra[i], ant = cierra[i - 1];
+        if (ant && enBorde(q) && enBorde(ant)) { if (cur.length > 1) el.push({t: 'lin', pts: cur.map(aPag), w: 0.3, c: '#000000'}); cur = [q]; continue; }
+        cur.push(q);
+      }
+      if (cur.length > 1) el.push({t: 'lin', pts: cur.map(aPag), w: 0.3, c: '#000000'});
+    }
+    // eje discontinuo blanco en las calles de doble mano (no en rotondas ni ramales de una mano)
+    for (const w of ways) {
+      if (w.tags.junction === 'roundabout' || w.tags.junction === 'circular' || w.tags.oneway === 'yes' || /_link$/.test(w.tags.highway)) continue;
+      let cur = [];
+      for (const [la, lo] of w.g) { if (dentro(la, lo)) cur.push(deGeo(la, lo)); else { if (cur.length > 1) el.push({t: 'lin', pts: cur, w: 0.25, c: '#ffffff', dash: true}); cur = []; } }
+      if (cur.length > 1) el.push({t: 'lin', pts: cur, w: 0.25, c: '#ffffff', dash: true});
+    }
+  }
+  // señales de la zona: pasan de la planilla a la lámina, en el lugar donde estaban en el mapa
+  const sel = p.items.filter(i => i.cod !== 'PK' && i.lat != null && i.lon != null && dentro(+i.lat, +i.lon));
+  if (!sel.length && !opciones.vacia) throw new Error('No hay señales ubicadas dentro de la zona');
+  const kms = [];
+  for (const it of sel) {
+    const [x, y] = deGeo(+it.lat, +it.lon);
+    el.push({t: 'sen', x, y, tam: 11, cod: it.cod, val: it.val || '', pic: it.pic || null, lay: it.lay, rot: it.rot || 0, esp: !!it.esp, est: it.est || '', ley: it.ley || '', med: it.med || '', obs: it.obs || '', fotos: it.fotos || [], prog: it.prog || '', lado: it.lado || 'D', lat: +it.lat, lon: +it.lon, ubic: it.ubic, kmAuto: false, id: it.id});
+    const t = (it.prog || '') + (it.med ? '\n' + it.med : ''); if (t.trim()) el.push({t: 'txt', x, y: +(y + 8.5).toFixed(2), txt: t, h: 1.8, c: '#0000ff', al: 'c', va: 't', rot: 0});
+    const k = pn(it.prog); if (!isNaN(k)) kms.push(k);
+  }
+  // título, escala y norte
+  const kmTxt = kms.length ? GEO.texto(Math.min(...kms)) : '';
+  el.push({t: 'txt', x: 105, y: 14, txt: `LÁMINA EN PLANTA${p.ruta ? ' · RUTA ' + p.ruta : ''}${kmTxt ? ' · KM ' + kmTxt : ''}`, h: 3.2, c: '#000000', al: 'c', va: 't', rot: 0});
+  el.push({t: 'txt', x: 105, y: 19.5, txt: `Escala aprox. 1:${N} · calzadas según ${fuente}`, h: 1.8, c: '#555555', al: 'c', va: 't', rot: 0});
+  const nRot = -phi;   // flecha del norte: dónde quedó el norte después de girar
+  const na = [Math.sin(-nRot), -Math.cos(-nRot)], nx = 190, ny = 30;
+  el.push({t: 'lin', pts: [[+(nx - na[0] * 5).toFixed(2), +(ny - na[1] * 5).toFixed(2)], [+(nx + na[0] * 5).toFixed(2), +(ny + na[1] * 5).toFixed(2)]], w: 0.4, c: '#000000'});
+  el.push({t: 'pol', rings: [[[+(nx + na[0] * 6.5).toFixed(2), +(ny + na[1] * 6.5).toFixed(2)], [+(nx + na[0] * 3 - na[1] * 1.6).toFixed(2), +(ny + na[1] * 3 + na[0] * 1.6).toFixed(2)], [+(nx + na[0] * 3 + na[1] * 1.6).toFixed(2), +(ny + na[1] * 3 - na[0] * 1.6).toFixed(2)]]], c: '#000000'});
+  el.push({t: 'txt', x: +(nx + na[0] * 9).toFixed(2), y: +(ny + na[1] * 9).toFixed(2), txt: 'N', h: 2.6, c: '#000000', al: 'c', va: 'm', rot: 0});
+  const lam = {id: 'l' + Date.now().toString(36), nombre: opciones.nombre || ('Lámina en planta' + (kmTxt ? ' Km ' + kmTxt : '')), km: kmTxt, tras: '', kmRef: kmTxt, zona: b, el};
+  return {lam, ids: sel.map(i => i.id), fuente, escala: N};
+}
+window.LAMAPA = {crear, bajarTramo, trazado};
+})();

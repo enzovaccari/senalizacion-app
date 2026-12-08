@@ -29,12 +29,13 @@ function armar() {
         <button id="mPoste"><i class="ip">km</i>Marcar poste</button>
         <button id="mAjustar"><i>⤢</i>Ver todas las señales</button>
         <button id="mKm"><i>≈</i>Ubicar por Km las que faltan</button>
+        <button id="mZona"><i>▭</i>Lámina de una zona (rotonda, empalme)</button>
         <button id="mBajar"><i>⬇</i>Bajar mapa de la ruta</button>
         <button id="mSin" hidden><i>?</i><span></span></button>
       </div>
       <button id="mMas" aria-expanded="false" aria-label="Opciones del mapa">☰</button>
     </div>
-    <div id="mYoKm" class="mYoKm" style="display:none"></div><div id="mPosteP" class="mPoste" style="display:none"></div><div id="mSinP" class="mPoste" style="display:none"></div>`;
+    <div id="mYoKm" class="mYoKm" style="display:none"></div><div id="mPosteP" class="mPoste" style="display:none"></div><div id="mSinP" class="mPoste" style="display:none"></div><div id="mZonaP" class="mPoste" style="display:none"></div>`;
   document.body.appendChild(d);
   const st = document.createElement('style');
   st.textContent = `.dmapa{width:98vw;max-width:98vw;height:96vh;max-height:96vh;padding:0;overflow:hidden}.dmapa #mMapa{position:absolute;left:0;right:0;top:40px;bottom:0;height:auto}
@@ -69,6 +70,8 @@ function armar() {
   $('#mMenu').addEventListener('click', e => { if (e.target.closest('button')) menu(false); });
   $('#mBajar').onclick = () => { menu(false); bajarZona(); };
   $('#mKm').onclick = () => { menu(false); ubicarPorKm(); };
+  // lámina de una zona: se tocan dos esquinas opuestas; las señales de adentro pasan a una lámina en planta
+  $('#mZona').onclick = () => { zona = {pts: []}; $('#mAviso').textContent = 'Tocá una esquina de la zona (rotonda, empalme…)'; $('#mAviso').style.display = ''; };
   // las que quedaron sin ubicar: se elige una y se toca el mapa donde va
   $('#mSin').onclick = () => {
     const P = $('#mSinP'), T = window.APP.todasSenales(A_.proy()).filter(i => !tieneGps(i));
@@ -169,6 +172,34 @@ function dibujar(A) {
   if (bs) { bs.hidden = !sin; bs.querySelector('span').textContent = `Sin ubicar (${sin}): elegir y tocar el mapa`; }
   $('#mTit').textContent = `Mapa · ${T.length - sin} señales ubicadas${sin ? ` · ${sin} sin ubicación` : ''}`;
 }
+// ---- lámina de una zona ----
+let zona = null;
+function finZona() { if (zona && zona.capa) zona.capa.remove(); zona = null; $('#mZonaP').style.display = 'none'; $('#mAviso').style.display = 'none'; }
+function clicZona(ll) {
+  const L = window.L;
+  zona.pts.push([ll.lat, ll.lng]);
+  if (zona.pts.length === 1) { zona.capa = L.circleMarker(ll, {radius: 6, color: '#d32', weight: 3}).addTo(mapa); $('#mAviso').textContent = 'Ahora tocá la esquina opuesta'; return; }
+  const [[a1, o1], [a2, o2]] = zona.pts, b = {s: Math.min(a1, a2), n: Math.max(a1, a2), w: Math.min(o1, o2), e: Math.max(o1, o2)};
+  zona.capa.remove(); zona.capa = L.rectangle([[b.s, b.w], [b.n, b.e]], {color: '#d32', weight: 2, dashArray: '6 4', fillOpacity: 0.08}).addTo(mapa); zona.b = b;
+  $('#mAviso').style.display = 'none';
+  const p = A_.proy(), n = p.items.filter(i => i.cod !== 'PK' && tieneGps(i) && +i.lat >= b.s && +i.lat <= b.n && +i.lon >= b.w && +i.lon <= b.e).length;
+  const P = $('#mZonaP');
+  P.innerHTML = `<h4>Lámina de esta zona</h4><small>${n} señal${n === 1 ? '' : 'es'} adentro. Pasan de las filas de la planilla a una lámina en planta, dibujadas donde están en el mapa, con los bordes de las calzadas.${navigator.onLine ? '' : '<br>Sin internet: las calzadas salen del trazado guardado con "Bajar mapa"; si no hay, solo el eje de la ruta.'}</small>
+    <div class="acc"><button type="button" data-x>Cancelar</button><button type="button" class="ok" data-g${n ? '' : ' disabled'}>Crear lámina</button></div>`;
+  P.style.display = '';
+  P.onclick = async ev => {
+    if (ev.target.closest('[data-x]')) { finZona(); return; }
+    if (!ev.target.closest('[data-g]')) return;
+    P.querySelector('[data-g]').disabled = true; P.querySelector('[data-g]').textContent = 'Armando…';
+    try {
+      const r = await window.LAMAPA.crear(A_.proy(), zona.b), p = A_.proy(), ids = new Set(r.ids);
+      p.items = p.items.filter(i => !ids.has(i.id)); (p.laminas || (p.laminas = [])).push(r.lam); A_.save(); A_.renderTabla && A_.renderTabla();
+      finZona(); $('#dMapa').close();
+      A_.toast(`Lámina creada (${r.ids.length} señales, escala 1:${r.escala}): revisala y ajustala`);
+      window.LAM.editar(r.lam);
+    } catch (e) { A_.toast(e.message || 'No se pudo armar la lámina'); P.querySelector('[data-g]').disabled = false; P.querySelector('[data-g]').textContent = 'Crear lámina'; }
+  };
+}
 // postes reales marcados por el equipo en esta ruta (los de este proyecto ya están como filas PK)
 let capaPostes = null, posteAbierto = null, posteTmp = null, ejeKmz = null;
 const AP = () => window.__app;
@@ -255,6 +286,7 @@ async function bajarZona() {
   const av = $('#mAviso'), cola = urls.slice(); av.textContent = '⬇ Bajando el mapa: 0 %'; av.style.display = '';
   const trabajar = async () => { while (cola.length) { const u = cola.shift(); try { if (!(await c.match(u))) { const r = await fetch(u, {mode: 'no-cors'}); await c.put(u, r); } } catch (e) { fallas++; } hechas++; if (hechas % 20 === 0) av.textContent = `⬇ Bajando el mapa: ${Math.round(hechas / urls.length * 100)} % (podés seguir usando el mapa)`; } };
   await Promise.all([1, 2, 3, 4, 5, 6].map(trabajar));
+  if (window.LAMAPA) { av.textContent = '⬇ Bajando el trazado de las calles (para las láminas)…'; await window.LAMAPA.bajarTramo(pts.map(q => [q.lat, q.lng]).filter((_, i) => i % 40 === 0), (n, t) => { av.textContent = `⬇ Trazado de las calles: ${n} de ${t}`; }); }
   av.style.display = 'none';
   A_.toast(fallas ? `Mapa guardado (faltaron ${fallas} imágenes: volvé a tocar el botón para completarlas)` : 'Satélite guardado: elegí la capa Satélite para verlo sin internet');
 }
@@ -277,6 +309,7 @@ window.abrirMapa = async A => {
     mapa.on('dragstart', () => { siguiendo = false; $('#mYo').setAttribute('aria-pressed', 'false'); });
     mapa.on('locationerror', () => A.toast('No se pudo obtener tu ubicación'));
     mapa.on('click', ev => {
+      if (zona) { clicZona(ev.latlng); return; }
       if (posteAbierto) { const s = posteAbierto.st; s.lat = +ev.latlng.lat.toFixed(7); s.lon = +ev.latlng.lng.toFixed(7); s.ubic = 'mapa'; if (!s.tocado) s.km = null; posteAbierto.pintar(); return; }
       if (agregar) { agregar = false; $('#mNueva').setAttribute('aria-pressed', 'false'); $('#mAviso').style.display = 'none'; $('#dMapa').close(); A_.nuevaEn(ev.latlng.lat, ev.latlng.lng); return; }
       if (!ubicar) return;
