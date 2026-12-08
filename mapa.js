@@ -59,7 +59,7 @@ function armar() {
   .mpopsen{display:flex;justify-content:center;margin:2px 0 8px}.mpopsen svg{width:230px;height:auto;max-height:200px;max-width:65vw}
   .dmapa .mAviso{background:#fff3c4;color:#000;padding:8px 14px;font-weight:600}
   .dmapa{position:relative}#mYo[aria-pressed=true]{background:#1a73e8!important;color:#fff}.mYoKm{position:absolute;left:50%;transform:translateX(-50%);top:48px;z-index:1000;background:#1a73e8;color:#fff;font:700 13px system-ui;padding:5px 10px;border-radius:9px;box-shadow:0 2px 8px #0006;pointer-events:none;white-space:nowrap}
-  .mk{background:none;border:0}.mkSel svg{outline:3px solid #ff6d00;outline-offset:2px;border-radius:4px;background:#ff6d0040}.mk svg{filter:drop-shadow(0 1px 2px #0008)}.mk b{position:absolute;left:100%;top:0;font:700 11px system-ui;background:#fff;color:#000;padding:0 3px;border-radius:3px;white-space:nowrap}
+  .mk{background:none;border:0}.dmapa .mGiro{display:flex;align-items:center;gap:8px;margin:4px 0 8px}.dmapa .mGiro input{flex:1;min-width:0;height:32px;accent-color:#0b3d2e}.dmapa .mGiro b{width:44px;text-align:right;font:700 14px system-ui}.dmapa .mGiro button{width:44px;height:44px;border-radius:10px;font-size:20px;flex:none}.mkSel svg{outline:3px solid #ff6d00;outline-offset:2px;border-radius:4px;background:#ff6d0040}.mk svg{filter:drop-shadow(0 1px 2px #0008)}.mk b{position:absolute;left:100%;top:0;font:700 11px system-ui;background:#fff;color:#000;padding:0 3px;border-radius:3px;white-space:nowrap}
   .mpop table{border-collapse:collapse;width:auto}.mkAprox{opacity:.6}.mkAprox b{background:#fff3c4!important}.mpop td,.mpop tr{border:0!important;height:auto!important;padding:1px 8px 1px 0!important;vertical-align:top;background:none!important;font-size:13px}.mpop .row{display:flex;gap:6px;margin-top:8px}.mpop button,.mpop a{border:1px solid #ccc;border-radius:8px;padding:6px 10px;background:#f4f4f4;color:#000;text-decoration:none;font-weight:600}`;
   document.head.appendChild(st);
   d.querySelector('[data-close]').onclick = () => d.close();
@@ -186,8 +186,8 @@ function dibujar(A) {
   capa.clearLayers(); mkPor.clear();
   const T = window.APP.todasSenales(p);
   T.filter(tieneGps).forEach(it => {
-    const s = A.sen(it.cod), pk = it.cod === 'PK';
-    const svg = A.svgSen(s, it.val, 34, A.espejo(false, s, it), A.picDe(it), window.APP.layDe(it), it.rot);
+    const s = A.sen(it.cod), pk = it.cod === 'PK', rotM = it._lam ? 0 : it.rot;   // las de lámina, derechas y legibles en el mapa
+    const svg = A.svgSen(s, it.val, 34, A.espejo(false, s, it), A.picDe(it), window.APP.layDe(it), rotM);
     const aprox = it.ubic === 'km';   // ubicada por su progresiva (aproximada): se ve más clara hasta que la confirmen
     const marcada = sel && sel.ids.has(it.id);
     const icon = L.divIcon({className: 'mk' + (aprox ? ' mkAprox' : '') + (marcada ? ' mkSel' : ''), html: svg + `<b>${aprox ? '≈ ' : ''}${esc(A.rotulo(it))}</b>`, iconSize: [34, 34], iconAnchor: [17, 17]});
@@ -196,7 +196,7 @@ function dibujar(A) {
     const pm = A.progNum(it.prog), real = window.__app.modoReal();
     const filas = [['Km', it.prog + (it.kmMapa && it.kmMapa !== it.prog ? ` (mapa: ${it.kmMapa})` : '')], ['Km KMZ', real && it.kmD != null && !pk ? window.GEO.texto(it.kmD) : ''], ['Desde el poste', !pk && isFinite(pm) ? `Poste ${Math.floor(pm / 1000)} + ${Math.round(pm % 1000)} m${real ? '' : ' (KMZ)'}` : ''], ['Según el KMZ', pk ? difKmz(it) : ''], ['Lámina', it._lam ? ((A.proy().laminas || []).find(l => l.id === it._lam) || {}).nombre : ''], ['Lado', A.LADOS[it.lado]], ['Señal', it.cod + ' — ' + s.nom], ['Valor', it.cod === 'INF' ? '' : it.val], ['Texto', it.ley], ['Qué hacer', it.est], ['Medidas', it.med], ['Obs.', it.obs]].filter(r => r[1]);
     m.on('popupopen', ev => { const sv = ev.popup.getElement().querySelector('.mpopsen svg'); if (!sv) return; try { const b = sv.getBBox(), k = Math.max(b.width, b.height) * 0.04; sv.setAttribute('viewBox', `${b.x - k} ${b.y - k} ${b.width + 2 * k} ${b.height + 2 * k}`); sv.removeAttribute('height'); ev.popup.update(); } catch (e) {} });
-    m.bindPopup(() => `<div class="mpop"><div class="mpopsen">${A.svgSen(s, it.val, 150, A.espejo(false, s, it), A.picDe(it), window.APP.layDe(it), it.rot)}</div><table>${filas.map(([a, b]) => `<tr><td><b>${esc(a)}</b></td><td>${esc(b).replace(/\n/g, '<br>')}</td></tr>`).join('')}</table>
+    m.bindPopup(() => `<div class="mpop"><div class="mpopsen">${A.svgSen(s, it.val, 150, A.espejo(false, s, it), A.picDe(it), window.APP.layDe(it), rotM)}</div><table>${filas.map(([a, b]) => `<tr><td><b>${esc(a)}</b></td><td>${esc(b).replace(/\n/g, '<br>')}</td></tr>`).join('')}</table>
       <div class="row">${pk ? `<button data-poste="${esc(it.id)}">Número y letra</button>` : `<button data-ed="${esc(it.id)}">Editar</button>`}${pk ? '' : `<button data-km="${esc(it.id)}">Cambiar Km</button>`}<a href="https://www.google.com/maps/search/?api=1&query=${(+it.lat).toFixed(6)},${(+it.lon).toFixed(6)}" target="_blank" rel="noopener">Google Maps</a></div>
       <small style="color:#666">Arrastrá la señal para corregir su ubicación.</small></div>`);
     m.on('dragend', async () => { const q = m.getLatLng(); it.lat = +q.lat.toFixed(7); it.lon = +q.lng.toFixed(7); it.ubic = 'mapa'; A.save();
@@ -211,7 +211,7 @@ function dibujar(A) {
 let sel = null; const mkPor = new Map();
 const selSen = () => window.APP.todasSenales(A_.proy()).filter(i => sel.ids.has(i.id) && tieneGps(i));
 function empezarSel() {
-  sel = {ids: new Set(), orig: new Map(), llevar: false};
+  sel = {ids: new Set(), orig: new Map(), llevar: false, giro: 0, base: null};
   ubicar = null; agregar = false; lamUb = null; $('#mLamP').style.display = 'none';
   mapa.closePopup(); dibujar(A_); panelSel();
 }
@@ -247,10 +247,16 @@ async function kmTrasMover(list) {
   }
 }
 function centroSel() { const L_ = selSen(); return [L_.reduce((s, e) => s + +e.lat, 0) / L_.length, L_.reduce((s, e) => s + +e.lon, 0) / L_.length]; }
-function girarSel(g) {
-  const [la0, lo0] = centroSel(), kx = K_ * Math.cos(la0 * Math.PI / 180), a = g * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a);
-  moverSel((la, lo) => { const x = (lo - lo0) * kx, y = (la - la0) * K_; return [la0 + (x * sa + y * ca) / K_, lo0 + (x * ca - y * sa) / kx]; }, g);
+// g en grados, positivo = antihorario, alrededor del centro del grupo
+function rotador(g, [la0, lo0]) { const kx = K_ * Math.cos(la0 * Math.PI / 180), a = g * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a); return (la, lo) => { const x = (lo - lo0) * kx, y = (la - la0) * K_; return [la0 + (x * sa + y * ca) / K_, lo0 + (x * ca - y * sa) / kx]; }; }
+function girarSel(g) { sel.giro = Math.round((sel.giro - g + 540) % 360 - 180); moverSel(rotador(g, centroSel()), g); }
+// barra de giro: mientras se desliza, el grupo gira en pantalla; al soltar, queda y se recalculan los Km
+function giroVivo(v) {
+  if (!sel.base) sel.base = {v0: sel.giro, c: centroSel(), pts: selSen().map(e => [mkPor.get(e.id), +e.lat, +e.lon])};
+  const f = rotador(-(v - sel.base.v0), sel.base.c); for (const [mk, a, o] of sel.base.pts) mk && mk.setLatLng(f(a, o));
+  const t = $('#mSelP [data-gv]'); if (t) t.textContent = v + '°';
 }
+function giroFin(v) { const b = sel.base; if (!b) return; sel.base = null; girarSel(-(v - b.v0)); }
 function llevarSel(ll) { const [a0, o0] = centroSel(); sel.llevar = false; $('#mAviso').style.display = 'none'; moverSel((a, o) => [a + ll.lat - a0, o + ll.lng - o0], 0); }
 function finSel(cancelar) {
   if (cancelar) for (const {e, v} of sel.orig.values()) for (const [k, x] of v) { if (x === undefined) delete e[k]; else e[k] = x; }
@@ -263,9 +269,11 @@ function panelSel() {
   const ls = (A_.proy().laminas || []).filter(l => l.el.some(e => e.t === 'sen' && !e.demarcacion && tieneGps(e)));
   P.innerHTML = `<h4>Mover varias señales · ${n} marcada${n === 1 ? '' : 's'}</h4><small>Tocá señales para marcarlas y arrastrá una: se mueven todas. Lejos: "Llevar a…" y tocá el mapa.</small>
     <div class="lets"><button type="button" data-t>Todas (${T.length})</button>${ls.map(l => `<button type="button" data-l="${esc(l.id)}">${esc(l.nombre)}</button>`).join('')}<button type="button" data-n>Ninguna</button></div>
-    <div class="lets"><button type="button" data-ll${n ? '' : ' disabled'}${sel.llevar ? ' aria-pressed="true"' : ''}>✥ Llevar a…</button><button type="button" data-g="5"${n > 1 ? '' : ' disabled'}>⟲ 5°</button><button type="button" data-g="-5"${n > 1 ? '' : ' disabled'}>⟳ 5°</button><button type="button" data-g="90"${n > 1 ? '' : ' disabled'}>⟲ 90°</button></div>
+    <div class="lets"><button type="button" data-ll${n ? '' : ' disabled'}${sel.llevar ? ' aria-pressed="true"' : ''}>✥ Llevar a…</button></div>
+    <div class="mGiro"><button type="button" data-g="1"${n > 1 ? '' : ' disabled'} aria-label="Girar 1 grado a la izquierda">⟲</button><input type="range" min="-180" max="180" step="1" value="${sel.giro}" data-giro${n > 1 ? '' : ' disabled'} aria-label="Girar las señales marcadas"><b data-gv>${sel.giro}°</b><button type="button" data-g="-1"${n > 1 ? '' : ' disabled'} aria-label="Girar 1 grado a la derecha">⟳</button></div>
     <div class="acc"><button type="button" data-x>Cancelar</button><button type="button" class="ok" data-ok>✓ Listo</button></div>`;
   P.style.display = '';
+  const gr = P.querySelector('[data-giro]'); gr.oninput = () => giroVivo(+gr.value); gr.onchange = () => giroFin(+gr.value);
   P.onclick = ev => {
     const b = ev.target.closest('button'); if (!b || b.disabled) return;
     if (b.hasAttribute('data-t')) T.forEach(i => sel.ids.add(i.id));
