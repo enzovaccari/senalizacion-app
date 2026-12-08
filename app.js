@@ -736,16 +736,16 @@ function todasSenales(p) {
   return out;
 }
 const conGps = p => todasSenales(p).filter(i => i.lat != null && i.lat !== '' && !isNaN(+i.lat) && !isNaN(+i.lon));
-// trazado de la ruta desde OpenStreetMap (necesita internet; si falla, el DXF sale igual sin el trazado)
+// trazado de la ruta: el eje de la DNV guardado en la app (funciona sin internet), recortado a la zona de las señales
 async function rutaOSM(p, items) {
-  const n = String(p.ruta || '').replace(/\D/g, ''); if (!n) return null;
+  const eje = window.GEO && p.ruta ? await window.GEO.cargar(p.ruta) : null; if (!eje) return null;
   const la = items.map(i => +i.lat), lo = items.map(i => +i.lon), m = 0.03;
-  const q = `[out:json][timeout:25];way["highway"]["ref"~"(^|;|Ruta )${n}($|;)"](${Math.min(...la) - m},${Math.min(...lo) - m},${Math.max(...la) + m},${Math.max(...lo) + m});out geom;`;
-  try {
-    const ctl = new AbortController(); setTimeout(() => ctl.abort(), 20000);
-    const r = await fetch('https://overpass-api.de/api/interpreter', {method: 'POST', body: 'data=' + encodeURIComponent(q), signal: ctl.signal});
-    const j = await r.json(); return (j.elements || []).filter(w => w.geometry).map(w => w.geometry.map(g => [g.lat, g.lon]));
-  } catch (e) { return null; }
+  const a0 = Math.min(...la) - m, a1 = Math.max(...la) + m, o0 = Math.min(...lo) - m, o1 = Math.max(...lo) + m;
+  const out = [];
+  for (const q of eje.tramos) { let cur = [];
+    for (const [a, o] of q) { if (a >= a0 && a <= a1 && o >= o0 && o <= o1) cur.push([a, o]); else if (cur.length) { if (cur.length > 1) out.push(cur); cur = []; } }
+    if (cur.length > 1) out.push(cur); }
+  return out.length ? out : null;
 }
 $('#xGeo').onclick = async () => {
   const p = proy(), items = conGps(p);
@@ -907,7 +907,7 @@ $('#btnMapa').onclick = () => window.abrirMapa({nuevaEn, kmDe, renderTabla, proy
 /* ---------- arranque ---------- */
 segSet('#segLado', F.lado); renderLetras();
 idbOpen().then(() => { setTimeout(subirPendientes, 4000); renderProys(); renderRecent(); limpiar(false); ejeProy(); });   // el eje de la ruta queda guardado para usarlo sin internet
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
 // cuando termina de cargar la letra DNV se redibujan la planilla y la señal elegida
 if (document.fonts) document.fonts.load('20px DNV').then(() => { renderTabla(); renderSel(); }).catch(() => {});
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});

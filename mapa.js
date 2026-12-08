@@ -4,7 +4,7 @@
 (() => {
 'use strict';
 const $ = s => document.querySelector(s);
-const LEAF = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/';
+const LEAF = 'leaflet/';   // Leaflet 1.9.4 dentro de la app (funciona sin internet)
 let mapa = null, capa = null, ubicar = null, agregar = false;
 function cargarLeaflet() {
   if (window.L) return Promise.resolve();
