@@ -622,18 +622,28 @@ async function importarDXF(f) {
     const buf = await f.arrayBuffer(), cab = new TextDecoder('latin1').decode(buf.slice(0, 4000));
     const ver = (/\$ACADVER\s*\r?\n\s*1\s*\r?\n\s*AC(\d+)/.exec(cab) || [])[1] || '1032';
     const txt = new TextDecoder(+ver >= 1021 ? 'utf-8' : 'windows-1252').decode(buf);   // desde AutoCAD 2007 el DXF va en UTF-8
-    r = window.IMPORTAR_DXF.leer(txt, f.name, DB.mapeoBloques || {});
+    try { r = window.IMPORTAR_DXF.leer(txt, f.name, DB.mapeoBloques || {}); } catch (e1) { r = null; console.warn(e1); }
+    // sin planilla (ej. solo la lámina en planta de un intercambiador): se importan las láminas solas
+    if (!r || !r.items.length) {
+      const L = window.IMPORTAR_DXF.leerLaminas(txt);
+      if (!L.length) throw new Error(r ? 'no encontré señales ni láminas' : 'no encontré la planilla ni láminas en planta');
+      const pn = progNum;
+      r = {items: [], desconocidas: [], laminas: L.map(l => { const ks = l.el.filter(e => e.t === 'sen' && !isNaN(pn(e.prog))).map(e => pn(e.prog)); const k = ks.length ? window.GEO.texto(Math.min(...ks)) : ''; return {nombre: l.nombre, el: l.el, km: k, antes: k, tras: ''}; })};
+    }
   } catch (err) { console.error(err); toast('No pude leer ese DXF: ' + (err.message || err)); return; }
-  if (!r.items.length) { toast('No encontré señales en la planilla de ese DXF'); return; }
+  if (!r.items.length && !r.laminas.length) { toast('No encontré señales en ese DXF'); return; }
   const n = leerNombre(f.name.replace(/_/g, ' ')), p = nuevoProyecto();
   if (n) Object.assign(p, {ruta: n.ruta, desde: n.desde.replace('.', 'k'), hasta: n.hasta.replace('.', 'k'), ver: n.ver, fecha: n.anio + p.fecha.slice(4)});
+  // lo que viene después del año (ej. "Montes del Plata - intercambiador") queda como descripción del proyecto
+  const extra = (/\d{4}\s*-\s*(?:[A-Z]\s*-\s*)?(.+?)\.dxf$/i.exec(f.name.replace(/_/g, ' ')) || [])[1] || '';
+  if (extra && !/^[A-Z]$/.test(extra.trim())) p.tramo = extra.trim();
   p.nombre = (n && nombreDNV(p)) || f.name.replace(/\.dxf$/i, '');
   p.laminas = (r.laminas || []).map((l, i) => ({id: 'l' + Date.now().toString(36) + i, nombre: l.nombre, km: l.tras ? '' : (l.antes || ''), tras: l.tras || '', kmRef: l.km, el: l.el}));
   p.items = r.items; p.importado = {archivo: f.name, fecha: new Date().toISOString(), desconocidas: r.desconocidas};
   save(); renderProys(); limpiar(false); $('#dProy').close();
   const nSen = r.items.filter(i => i.cod !== 'PK').length, nPk = r.items.length - nSen;
   const raras = r.desconocidas.map(([k, c]) => `${k} (${c})`).join(', ');
-  toast(`Proyecto importado: ${nSen} señales, ${nPk} PK` + (p.laminas.length ? ` y ${p.laminas.length} lámina${p.laminas.length > 1 ? 's' : ''} en planta` : '') + (raras ? ' · revisá: ' + raras : ''));
+  toast((r.items.length ? `Proyecto importado: ${nSen} señales, ${nPk} PK` : 'Proyecto importado (sin planilla)') + (p.laminas.length ? ` y ${p.laminas.length} lámina${p.laminas.length > 1 ? 's' : ''} en planta` : '') + (raras ? ' · revisá: ' + raras : ''));
   if (r.desconocidas.length) setTimeout(() => preguntarBloques(p, r.desconocidas), 400);
 }
 $('#pImpF').onchange = async e => {
@@ -906,7 +916,7 @@ async function respaldoDe(p, conFotos = true) {
 $('#xJson').onclick = async () => { const p = proy(); await entregar(new Blob([JSON.stringify(await respaldoDe(p))], {type: 'application/json'}), nomArch(p, 'json')); };
 
 /* ---------- lugar en común de proyectos (api/proyectos.js, con el código del equipo) ---------- */
-const nomComun = p => (nombreDNV(p) || p.nombre || 'proyecto');
+const nomComun = p => (nombreDNV(p) || p.nombre || 'proyecto') + (p.tramo && nombreDNV(p) ? ' - ' + p.tramo : '');
 function codigoEquipo(otra) {
   if (DB.codigoEquipo && !otra) return DB.codigoEquipo;
   const c = prompt(otra ? 'Ese código no es el del equipo. Escribilo de nuevo:' : 'Código del equipo (se pide una sola vez):'); if (!c) return null;
