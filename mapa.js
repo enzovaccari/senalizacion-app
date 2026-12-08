@@ -138,6 +138,16 @@ async function ubicarPorKm() {
   const eje = await A.ejeProy();
   if (!eje) { A.toast(`La Ruta ${p.ruta} no está en los datos de postes kilométricos de la DNV: las señales se ubican con ＋ Agregar señal o arrastrándolas`); return; }
   let n = 0, no = 0; const vistos = new Map(), ref = await window.__app.refModo();   // en postes reales: Km del proyecto -> Km DNV
+  // láminas importadas: si tienen al menos dos señales con Km sobre la ruta, la lámina entera se ubica en el mapa
+  // (escala y giro sacados de esas señales) y las de los ramales quedan en su lugar real
+  let nl = 0;
+  for (const l of (p.laminas || [])) {
+    const pend = l.el.filter(e => e.t === 'sen' && !e.demarcacion && !tieneGps(e)); if (!pend.length || !window.LAMAPA) continue;
+    const g = await window.LAMAPA.georref(p, l); if (!g) continue;
+    pend.forEach(e => { const [la, lo] = g.aGeo(e.x, e.y); e.lat = la; e.lon = lo; e.ubic = 'km'; n++; });
+    nl++; l.georref = {apoyos: g.apoyos, err: g.err, escala: g.escala};
+  }
+  if (nl) A.toast(`${nl} lámina${nl > 1 ? 's' : ''} ubicada${nl > 1 ? 's' : ''} en el mapa con sus señales de referencia`);
   window.APP.todasSenales(A.proy()).filter(i => !tieneGps(i)).forEach(it => {
     // si hay varias en el mismo Km y lado, se separan 6 m para que se vean todas
     const m0 = it.cod === 'PK' ? +it.val * 1000 : A.progNum(it.prog), clave = m0 + '|' + it.lado, rep = (vistos.get(clave) || 0); vistos.set(clave, rep + 1);
@@ -338,6 +348,9 @@ window.abrirMapa = async A => {
   const ed = A.editando();
   if (ed && !tieneGps(ed)) { ubicar = ed; $('#mAviso').textContent = `Tocá el mapa donde está la señal ${ed.cod} del Km ${ed.prog || 'PK ' + ed.val} para ubicarla.`; $('#mAviso').style.display = ''; }
   dibujar(A);
+  // recién importado (o con señales sin ubicar): se ubican solas por su Km, y las láminas a escala con sus señales de referencia
+  const faltan = window.APP.todasSenales(A.proy()).filter(i => !tieneGps(i)).length;
+  if (faltan && String(A.proy().ruta || '').trim() && !ed) setTimeout(() => ubicarPorKm(), 300);
   siguiendo = !ed; $('#mYo').setAttribute('aria-pressed', siguiendo);   // editando una señal: el mapa se queda en la señal
   seguirYo();
   setTimeout(() => {

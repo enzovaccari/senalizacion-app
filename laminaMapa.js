@@ -198,5 +198,49 @@ async function crear(p, b, opciones = {}) {
   const lam = {id: 'l' + Date.now().toString(36), nombre: opciones.nombre || ('Lámina en planta' + (kmTxt ? ' Km ' + kmTxt : '')), km: kmTxt, tras: '', kmRef: kmTxt, zona: b, el};
   return {lam, ids: sel.map(i => i.id), fuente, escala: N};
 }
-window.LAMAPA = {crear, bajarTramo, trazado};
+/* ---------- al revés: lámina importada (DXF) -> señales en el mapa ---------- */
+// Puntos de apoyo: señales de la lámina con Km escrito, puestas sobre el eje según su Km y lado.
+// Se busca el par que mejor explica a las demás (las de los ramales, con el Km del empalme, no cierran y quedan afuera),
+// y con esa cuenta (escala, giro y corrimiento) se ubica toda la lámina.
+function semejanza(P, W) {   // P: puntos de la hoja (x, -y), W: metros (este, norte); w = a·p + b (números complejos)
+  const n = P.length, pm = [0, 0], wm = [0, 0];
+  P.forEach(q => { pm[0] += q[0] / n; pm[1] += q[1] / n; }); W.forEach(q => { wm[0] += q[0] / n; wm[1] += q[1] / n; });
+  let nr = 0, ni = 0, d = 0;
+  for (let i = 0; i < n; i++) { const px = P[i][0] - pm[0], py = P[i][1] - pm[1], wx = W[i][0] - wm[0], wy = W[i][1] - wm[1]; nr += wx * px + wy * py; ni += wy * px - wx * py; d += px * px + py * py; }
+  if (d < 1e-9) return null;
+  const ar = nr / d, ai = ni / d;
+  return {ar, ai, br: wm[0] - (ar * pm[0] - ai * pm[1]), bi: wm[1] - (ar * pm[1] + ai * pm[0]), esc: Math.hypot(ar, ai)};
+}
+const aplicar = (T, [x, y]) => [T.ar * x - T.ai * y + T.br, T.ar * y + T.ai * x + T.bi];
+async function georref(p, lam) {
+  const GEO = window.GEO, pn = window.__app.progNum, eje = p.ruta ? await GEO.cargar(p.ruta) : null; if (!eje) return null;
+  const ref = await window.__app.refModo(p);
+  const sens = lam.el.filter(e => e.t === 'sen' && !e.demarcacion);
+  const ap = [];
+  for (const e of sens) {
+    const m = pn(e.prog); if (isNaN(m) || e.kmAuto) continue;   // solo Km escritos en la lámina
+    const q = GEO.punto(eje, ref ? GEO.aDnv(ref, m) : m, e.lado === 'I' || e.lado === 'LI' ? e.lado : 'D'); if (q) ap.push({e, ll: [q.lat, q.lon]});
+  }
+  if (ap.length < 2) return null;
+  const la0 = ap[0].ll[0], lo0 = ap[0].ll[1], kx = K * Math.cos(la0 * Math.PI / 180);
+  const W = ap.map(a => [(a.ll[1] - lo0) * kx, (a.ll[0] - la0) * K]), P = ap.map(a => [a.e.x, -a.e.y]);
+  // el par que deja más señales "cerrando" (a menos de 25 m de donde dice su Km)
+  let mejor = null;
+  for (let i = 0; i < ap.length; i++) for (let j = i + 1; j < ap.length; j++) {
+    if (Math.hypot(P[i][0] - P[j][0], P[i][1] - P[j][1]) < 15) continue;   // muy juntas en la hoja: poco confiable
+    const T = semejanza([P[i], P[j]], [W[i], W[j]]); if (!T || T.esc < 0.1 || T.esc > 25) continue;   // escalas razonables (1:100 a 1:25000)
+    const inl = ap.map((_, k) => k).filter(k => { const w = aplicar(T, P[k]); return Math.hypot(w[0] - W[k][0], w[1] - W[k][1]) < 25; });
+    if (!mejor || inl.length > mejor.inl.length) mejor = {T, inl};
+  }
+  // tiene que estar a escala: al menos la mitad de las señales con Km cierran (las láminas tipo, esquemáticas, no: van por Km)
+  if (!mejor || mejor.inl.length < 2 || (ap.length > 2 && (mejor.inl.length < 3 || mejor.inl.length < ap.length * 0.5))) return null;
+  const T = semejanza(mejor.inl.map(k => P[k]), mejor.inl.map(k => W[k]));
+  const err = Math.max(...mejor.inl.map(k => { const w = aplicar(T, P[k]); return Math.hypot(w[0] - W[k][0], w[1] - W[k][1]); }));
+  // control con las filas de la planilla: la lámina tiene que caer cerca de su lugar en la planilla
+  const kl = pn(lam.tras || lam.km || lam.kmRef);
+  if (!isNaN(kl)) { const c = aplicar(T, [105, -130]), r = GEO.km(eje, la0 + c[1] / K, lo0 + c[0] / kx); if (r) { const kc = ref ? GEO.aReal(ref, r.km) : r.km; if (Math.abs(kc - kl) > 3000) return null; } }
+  const aGeo = (x, y) => { const w = aplicar(T, [x, -y]); return [+(la0 + w[1] / K).toFixed(7), +(lo0 + w[0] / kx).toFixed(7)]; };
+  return {aGeo, apoyos: mejor.inl.length, de: ap.length, err: Math.round(err), escala: Math.round(1000 * T.esc)};
+}
+window.LAMAPA = {crear, bajarTramo, trazado, georref};
 })();
