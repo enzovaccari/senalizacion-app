@@ -386,6 +386,15 @@ $('#btnBorrar').onclick = async () => {
   if (it.cod === 'PK') posteComun(p, it, true);
 };
 
+// borrar señales desde el mapa (de la planilla o de una lámina); los postes PK también salen del registro común
+function borrarSenales(ids) {
+  const p = proy(), S = new Set(ids); let n = 0;
+  for (const it of p.items.filter(i => S.has(i.id))) { (it.fotos || []).forEach(fotoDel); if (it.cod === 'PK') posteComun(p, it, true); n++; }
+  p.items = p.items.filter(i => !S.has(i.id));
+  for (const l of p.laminas || []) { const antes = l.el.length; l.el = l.el.filter(e => !(e.t === 'sen' && S.has(e.id))); n += antes - l.el.length; }
+  if (F.edit && S.has(F.edit)) limpiar(true);
+  save(); renderTabla(); return n;
+}
 /* ---------- eventos del formulario ---------- */
 $('#inProg').oninput = progHint;
 $('#nud').onclick = e => { const d = e.target.dataset.d; if (!d) return; $('#inProg').value = progAdd($('#inProg').value, +d); progHint(); };
@@ -1023,7 +1032,7 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
 // cuando termina de cargar la letra DNV se redibujan la planilla y la señal elegida
 if (document.fonts) document.fonts.load('20px DNV').then(() => { renderTabla(); renderSel(); }).catch(() => {});
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-window.__app = {codigoEquipo, DB, progNum, filas, proy, save, renderTabla, guardarPoste, borrarPoste, postesRuta, sincPostes, refProy, refModo, modoReal, rutaN, cambiarModo, posteComun};
+window.__app = {borrarSenales, codigoEquipo, DB, progNum, filas, proy, save, renderTabla, guardarPoste, borrarPoste, postesRuta, sincPostes, refProy, refModo, modoReal, rutaN, cambiarModo, posteComun};
 // una señal sola (para el CAD georreferenciado): centrada en (0, 0) y con su lado mayor de S unidades
 function celdaSuelta(it, S) {
   const s = sen(it.cod), m = espejo(it.lado === 'D' || it.lado === 'LD', s, it), pic = picDe(it), rot = normRot(it.rot), b = caja(s, it.val, m, pic, layDe(it), rot);

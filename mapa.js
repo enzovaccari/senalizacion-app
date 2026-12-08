@@ -197,7 +197,7 @@ function dibujar(A) {
     const filas = [['Km', it.prog + (it.kmMapa && it.kmMapa !== it.prog ? ` (mapa: ${it.kmMapa})` : '')], ['Km KMZ', real && it.kmD != null && !pk ? window.GEO.texto(it.kmD) : ''], ['Desde el poste', !pk && isFinite(pm) ? `Poste ${Math.floor(pm / 1000)} + ${Math.round(pm % 1000)} m${real ? '' : ' (KMZ)'}` : ''], ['Según el KMZ', pk ? difKmz(it) : ''], ['Lámina', it._lam ? ((A.proy().laminas || []).find(l => l.id === it._lam) || {}).nombre : ''], ['Lado', A.LADOS[it.lado]], ['Señal', it.cod + ' — ' + s.nom], ['Valor', it.cod === 'INF' ? '' : it.val], ['Texto', it.ley], ['Qué hacer', it.est], ['Medidas', it.med], ['Obs.', it.obs]].filter(r => r[1]);
     m.on('popupopen', ev => { const sv = ev.popup.getElement().querySelector('.mpopsen svg'); if (!sv) return; try { const b = sv.getBBox(), k = Math.max(b.width, b.height) * 0.04; sv.setAttribute('viewBox', `${b.x - k} ${b.y - k} ${b.width + 2 * k} ${b.height + 2 * k}`); sv.removeAttribute('height'); ev.popup.update(); } catch (e) {} });
     m.bindPopup(() => `<div class="mpop"><div class="mpopsen">${A.svgSen(s, it.val, 150, A.espejo(false, s, it), A.picDe(it), window.APP.layDe(it), rotM)}</div><table>${filas.map(([a, b]) => `<tr><td><b>${esc(a)}</b></td><td>${esc(b).replace(/\n/g, '<br>')}</td></tr>`).join('')}</table>
-      <div class="row">${pk ? `<button data-poste="${esc(it.id)}">Número y letra</button>` : `<button data-ed="${esc(it.id)}">Editar</button>`}${pk ? '' : `<button data-km="${esc(it.id)}">Cambiar Km</button>`}<a href="https://www.google.com/maps/search/?api=1&query=${(+it.lat).toFixed(6)},${(+it.lon).toFixed(6)}" target="_blank" rel="noopener">Google Maps</a></div>
+      <div class="row">${pk ? `<button data-poste="${esc(it.id)}">Número y letra</button>` : `<button data-ed="${esc(it.id)}">Editar</button>`}${pk ? '' : `<button data-km="${esc(it.id)}">Cambiar Km</button>`}<a href="https://www.google.com/maps/search/?api=1&query=${(+it.lat).toFixed(6)},${(+it.lon).toFixed(6)}" target="_blank" rel="noopener">Google Maps</a><button data-del="${esc(it.id)}" style="color:#b00020">Borrar</button></div>
       <small style="color:#666">Arrastrá la señal para corregir su ubicación.</small></div>`);
     m.on('dragend', async () => { const q = m.getLatLng(); it.lat = +q.lat.toFixed(7); it.lon = +q.lng.toFixed(7); it.ubic = 'mapa'; A.save();
       if (pk) { window.__app.posteComun(A.proy(), it); A.toast(`Poste ${it.val} movido`); dibujar(A); return; } const antes = it.prog, t = it.cod === 'PK' ? false : await A.actualizarKm(it, true); if (t) { delete it.kmMano; delete it.kmMapa; } A.toast(t ? `Km ${antes || '—'} → ${t}` : 'Ubicación corregida (fuera del eje de la ruta: el Km no cambió)'); dibujar(A); });
@@ -271,6 +271,7 @@ function panelSel() {
     <div class="lets"><button type="button" data-t>Todas (${T.length})</button>${ls.map(l => `<button type="button" data-l="${esc(l.id)}">${esc(l.nombre)}</button>`).join('')}<button type="button" data-n>Ninguna</button></div>
     <div class="lets"><button type="button" data-ll${n ? '' : ' disabled'}${sel.llevar ? ' aria-pressed="true"' : ''}>✥ Llevar a…</button></div>
     <div class="mGiro"><button type="button" data-g="1"${n > 1 ? '' : ' disabled'} aria-label="Girar 1 grado a la izquierda">⟲</button><input type="range" min="-180" max="180" step="1" value="${sel.giro}" data-giro${n > 1 ? '' : ' disabled'} aria-label="Girar las señales marcadas"><b data-gv>${sel.giro}°</b><button type="button" data-g="-1"${n > 1 ? '' : ' disabled'} aria-label="Girar 1 grado a la derecha">⟳</button></div>
+    <div class="lets"><button type="button" data-delsel${n ? '' : ' disabled'} style="color:#b00020">🗑 Borrar las marcadas</button></div>
     <div class="acc"><button type="button" data-x>Cancelar</button><button type="button" class="ok" data-ok>✓ Listo</button></div>`;
   P.style.display = '';
   const gr = P.querySelector('[data-giro]'); gr.oninput = () => giroVivo(+gr.value); gr.onchange = () => giroFin(+gr.value);
@@ -281,6 +282,11 @@ function panelSel() {
     else if (b.hasAttribute('data-n')) sel.ids.clear();
     else if (b.hasAttribute('data-ll')) { sel.llevar = !sel.llevar; $('#mAviso').textContent = 'Tocá el mapa donde va el centro de las señales marcadas'; $('#mAviso').style.display = sel.llevar ? '' : 'none'; panelSel(); return; }
     else if (b.dataset.g) { girarSel(+b.dataset.g); return; }
+    else if (b.hasAttribute('data-delsel')) {
+      // se borra en el momento: Cancelar no las recupera
+      const ids = selSen().map(e => e.id); if (!confirm(`¿Borrar ${ids.length} señal${ids.length === 1 ? '' : 'es'}? No se puede deshacer (Cancelar no las recupera).`)) return;
+      const k = AP().borrarSenales(ids); ids.forEach(i => { sel.ids.delete(i); sel.orig.delete(i); }); A_.toast(`${k} señal${k === 1 ? '' : 'es'} borrada${k === 1 ? '' : 's'}`);
+    }
     else if (b.hasAttribute('data-x')) { finSel(true); return; }
     else if (b.hasAttribute('data-ok')) { finSel(false); return; }
     dibujar(A_); panelSel();
@@ -515,6 +521,12 @@ window.abrirMapa = async A => {
     const b = ev.target.closest('[data-poste]'); if (!b) return; mapa.closePopup();
     const p = A.proy(), it = p.items.find(i => i.id === b.dataset.poste), q = AP().postesRuta(AP().rutaN(p)).find(x => x.id === b.dataset.poste), o = it || q; if (!o) return;
     panelPoste({id: o.id, km: +(it ? it.val : q.km), est: o.est || '', lat: o.lat != null ? +o.lat : null, lon: o.lon != null ? +o.lon : null, ubic: o.ubic || 'gps', tocado: true});
+  });
+  d.addEventListener('click', ev => {
+    const b = ev.target.closest('[data-del]'); if (!b) return;
+    const it = window.APP.todasSenales(A.proy()).find(i => i.id === b.dataset.del); if (!it) return;
+    if (!confirm(`¿Borrar ${it.cod === 'PK' ? 'el poste ' + it.val : it.cod + ' del Km ' + (it.prog || '—')}? No se puede deshacer.`)) return;
+    mapa.closePopup(); AP().borrarSenales([it.id]); dibujar(A); A.toast('Señal borrada');
   });
   d.addEventListener('click', ev => { const b = ev.target.closest('[data-ed]'); if (!b) return; const it = A.proy().items.find(i => i.id === b.dataset.ed); if (it) { d.close(); A.cargar(it); return; } const ls = window.APP.todasSenales(A.proy()).find(i => i.id === b.dataset.ed); const l = ls && (A.proy().laminas || []).find(x => x.id === ls._lam); if (l) { d.close(); window.LAM.editar(l); } });
   }
