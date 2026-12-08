@@ -34,8 +34,8 @@ const INF_SEN = {cod: 'INF', nom: 'Señal informativa (diseñar)', g: 'I', med: 
 // pantalla diseñada: se nombra según su tipo (el color de fondo), no como "informativa" si es reglamentaria o preventiva
 const tipoPantalla = dis => { const c = dis && dis.fondo && dis.fondo.color; return c === 'reglamentaria' ? 'Pantalla reglamentaria' : c === 'amarillo' ? 'Pantalla preventiva' : 'Pantalla informativa'; };
 const nomSen = it => it.cod === 'INF' ? tipoPantalla(it.lay && it.lay.dis) + ' (diseño propio)' : sen(it.cod).nom;
-// reglamentaria o preventiva diseñada: sin código inventado, solo su nombre
-const codSen = it => it.cod === 'INF' && tipoPantalla(it.lay && it.lay.dis) !== 'Pantalla informativa' ? '' : it.cod;
+// pantallas de diseño variable: no tienen código, van solo con su nombre
+const codSen = it => it.cod === 'INF' ? '' : it.cod;
 const nombreCompleto = it => [codSen(it), nomSen(it)].filter(Boolean).join(' — ');
 const catalogo = () => [...DNV, INF_SEN, ...BASE, ...DB.custom.map(c => ({...c, g: 'X'}))];
 const catalogoLista = () => catalogo().filter(s => !(window.INF && s.g === 'I' && s.cod !== 'INF'));
