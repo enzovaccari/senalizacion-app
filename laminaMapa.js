@@ -122,7 +122,8 @@ async function crear(p, b, opciones = {}) {
   const esq = [[b.s, b.w], [b.s, b.e], [b.n, b.w], [b.n, b.e]].map(([la, lo]) => rot(xy(la, lo)));
   let u0 = Math.min(...esq.map(q => q[0])), u1 = Math.max(...esq.map(q => q[0])), v0 = Math.min(...esq.map(q => q[1])), v1 = Math.max(...esq.map(q => q[1]));
   // al girar, el recuadro crece: se ajusta a las señales de la zona con un margen (así la escala es la más grande posible)
-  const ss = p.items.filter(i => i.cod !== 'PK' && i.lat != null && dentro(+i.lat, +i.lon)).map(i => rot(xy(+i.lat, +i.lon)));
+  const todas = [...p.items, ...(opciones.extra || [])];   // extra: señales de otras láminas que caen en la zona
+  const ss = todas.filter(i => i.cod !== 'PK' && i.lat != null && dentro(+i.lat, +i.lon)).map(i => rot(xy(+i.lat, +i.lon)));
   if (ss.length) {
     const m0 = 45, cu = [Math.min(...ss.map(q => q[0])) - m0, Math.max(...ss.map(q => q[0])) + m0], cv = [Math.min(...ss.map(q => q[1])) - m0, Math.max(...ss.map(q => q[1])) + m0];
     const fit = (a, b, lo, hi, min) => { let x = Math.max(a, lo), y = Math.min(b, hi); if (y - x < min) { const c = (x + y) / 2; x = Math.max(lo, c - min / 2); y = Math.min(hi, c + min / 2); } return [x, y]; };
@@ -177,7 +178,7 @@ async function crear(p, b, opciones = {}) {
     }
   }
   // señales de la zona: pasan de la planilla a la lámina, en el lugar donde estaban en el mapa
-  const sel = p.items.filter(i => i.cod !== 'PK' && i.lat != null && i.lon != null && dentro(+i.lat, +i.lon));
+  const sel = todas.filter(i => i.cod !== 'PK' && i.lat != null && i.lon != null && dentro(+i.lat, +i.lon));
   if (!sel.length && !opciones.vacia) throw new Error('No hay señales ubicadas dentro de la zona');
   const kms = [];
   for (const it of sel) {

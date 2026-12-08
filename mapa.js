@@ -114,6 +114,7 @@ function armar() {
   return d;
 }
 // mi ubicación en vivo: punto azul con su círculo de precisión, y el Km donde estoy parado
+let ultPos = null;   // última señal agregada, movida o pegada: al volver al mapa se vuelve ahí
 let siguiendo = true, yoWatch = null, yoPos = null, yoPunto = null, yoCirc = null, centrarYo = false, yoKmT = 0;
 function seguirYo() {
   if (yoWatch != null || !navigator.geolocation) return;
@@ -197,10 +198,10 @@ function dibujar(A) {
     const filas = [['Km', it.prog + (it.kmMapa && it.kmMapa !== it.prog ? ` (mapa: ${it.kmMapa})` : '')], ['Km KMZ', real && it.kmD != null && !pk ? window.GEO.texto(it.kmD) : ''], ['Desde el poste', !pk && isFinite(pm) ? `Poste ${Math.floor(pm / 1000)} + ${Math.round(pm % 1000)} m${real ? '' : ' (KMZ)'}` : ''], ['Según el KMZ', pk ? difKmz(it) : ''], ['Lámina', it._lam ? ((A.proy().laminas || []).find(l => l.id === it._lam) || {}).nombre : ''], ['Ubicación', aprox ? 'Aproximada, por su Km (arrastrala para confirmarla)' : ''], ['Lado', A.LADOS[it.lado]], ['Señal', it.cod + ' — ' + s.nom], ['Valor', it.cod === 'INF' ? '' : it.val], ['Texto', it.ley], ['Qué hacer', it.est], ['Medidas', it.med], ['Obs.', it.obs]].filter(r => r[1]);
     m.on('popupopen', ev => { const sv = ev.popup.getElement().querySelector('.mpopsen svg'); if (!sv) return; try { const b = sv.getBBox(), k = Math.max(b.width, b.height) * 0.04; sv.setAttribute('viewBox', `${b.x - k} ${b.y - k} ${b.width + 2 * k} ${b.height + 2 * k}`); sv.removeAttribute('height'); ev.popup.update(); } catch (e) {} });
     m.bindPopup(() => `<div class="mpop"><div class="mpopsen">${A.svgSen(s, it.val, 150, A.espejo(false, s, it), A.picDe(it), window.APP.layDe(it), rotM)}</div><table>${filas.map(([a, b]) => `<tr><td><b>${esc(a)}</b></td><td>${esc(b).replace(/\n/g, '<br>')}</td></tr>`).join('')}</table>
-      <div class="row">${pk ? `<button data-poste="${esc(it.id)}">Número y letra</button>` : `<button data-ed="${esc(it.id)}">Editar</button>`}${pk ? '' : `<button data-km="${esc(it.id)}">Cambiar Km</button>`}<a href="https://www.google.com/maps/search/?api=1&query=${(+it.lat).toFixed(6)},${(+it.lon).toFixed(6)}" target="_blank" rel="noopener">Google Maps</a><button data-del="${esc(it.id)}" style="color:#b00020">Borrar</button></div>
+      <div class="row">${pk ? `<button data-poste="${esc(it.id)}">Número y letra</button>` : `<button data-ed="${esc(it.id)}">Editar</button>`}${pk ? '' : `<button data-km="${esc(it.id)}">Cambiar Km</button>`}<a href="https://www.google.com/maps/search/?api=1&query=${(+it.lat).toFixed(6)},${(+it.lon).toFixed(6)}" target="_blank" rel="noopener">Google Maps</a>${pk ? '' : `<button data-cop="${esc(it.id)}">Copiar</button>`}<button data-del="${esc(it.id)}" style="color:#b00020">Borrar</button></div>
       <small style="color:#666">Arrastrá la señal para corregir su ubicación.</small></div>`);
     if (!pk) { let t0 = 0; m.on('drag', async () => { const ahora = Date.now(); if (ahora - t0 < 150) return; t0 = ahora; const q = m.getLatLng(), r = A.kmDe ? await A.kmDe(q.lat, q.lng) : null, b = m.getElement() && m.getElement().querySelector('b'); if (b) b.textContent = r ? window.GEO.texto(r.km) : 'fuera de la ruta'; }); }
-    m.on('dragend', async () => { const q = m.getLatLng(); it.lat = +q.lat.toFixed(7); it.lon = +q.lng.toFixed(7); it.ubic = 'mapa'; A.save();
+    m.on('dragend', async () => { const q = m.getLatLng(); ultPos = [q.lat, q.lng]; it.lat = +q.lat.toFixed(7); it.lon = +q.lng.toFixed(7); it.ubic = 'mapa'; A.save();
       if (pk) { window.__app.posteComun(A.proy(), it); A.toast(`Poste ${it.val} movido`); dibujar(A); return; } const antes = it.prog, t = it.cod === 'PK' ? false : await A.actualizarKm(it, true); if (t) { delete it.kmMano; delete it.kmMapa; } A.toast(t ? `Km ${antes || '—'} → ${t}` : 'Ubicación corregida (fuera del eje de la ruta: el Km no cambió)'); dibujar(A); });
   });
   dibujarPostes(A);
@@ -210,6 +211,33 @@ function dibujar(A) {
 }
 // ---- mover varias señales juntas (por ej. un empalme ubicado con el origen equivocado de la ruta) ----
 let sel = null; const mkPor = new Map();
+// ---- copiar y pegar: se copian una o varias señales y cada toque en el mapa pega una copia (el grupo mantiene su forma) ----
+let portapapeles = null, pegando = false;
+const SIN_COPIAR = ['id', 'lat', 'lon', 'ubic', 'fotos', 'prog', 'kmAuto', 'kmMano', 'kmMapa', 'kmD', 'sinKm', '_lam', 'x', 'y'];
+function copiar(list) {
+  const la0 = list.reduce((s, e) => s + +e.lat, 0) / list.length, lo0 = list.reduce((s, e) => s + +e.lon, 0) / list.length;
+  portapapeles = list.map(e => { const o = JSON.parse(JSON.stringify(e)); SIN_COPIAR.forEach(k => delete o[k]); return {o, lam: e._lam, da: +e.lat - la0, dl: +e.lon - lo0}; });
+  modoPegar(true);
+}
+function modoPegar(v) {
+  pegando = v; const av = $('#mAviso');
+  if (!v) { av.style.display = 'none'; return; }
+  const n = portapapeles.length;
+  av.innerHTML = `📋 Tocá el mapa para pegar ${n === 1 ? 'la copia' : 'las ' + n + ' copias'} (podés pegar varias veces) <button type="button" data-finpeg style="margin-left:8px;border:0;border-radius:8px;padding:4px 10px;font-weight:700">Terminar</button>`;
+  av.style.display = ''; av.querySelector('[data-finpeg]').onclick = () => modoPegar(false);
+}
+async function pegar(ll) {
+  const p = A_.proy(), nuevas = [];
+  for (const {o, lam, da, dl} of portapapeles) {
+    const it = {...JSON.parse(JSON.stringify(o)), id: Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4), lat: +(ll.lat + da).toFixed(7), lon: +(ll.lng + dl).toFixed(7), ubic: 'mapa', fotos: []};
+    const r = A_.kmDe ? await A_.kmDe(it.lat, it.lon) : null; if (r && r.lado) it.lado = r.lado;
+    p.items.push(it); await A_.actualizarKm(it, true); nuevas.push({it, lam});
+  }
+  // las copiadas de una lámina vuelven a esa lámina, en su lugar de la hoja
+  for (const l of p.laminas || []) { const k = nuevas.filter(x => x.lam === l.id).map(x => ({it: x.it})); if (k.length) sumarALamina(l, k); }
+  ultPos = [ll.lat, ll.lng]; A_.save(); A_.renderTabla && A_.renderTabla(); dibujar(A_);
+  A_.toast(`${nuevas.length === 1 ? 'Señal pegada' : nuevas.length + ' señales pegadas'}${nuevas.length === 1 && nuevas[0].it.prog ? ' · Km ' + nuevas[0].it.prog : ''}`);
+}
 const selSen = () => window.APP.todasSenales(A_.proy()).filter(i => sel.ids.has(i.id) && tieneGps(i));
 function empezarSel() {
   sel = {ids: new Set(), orig: new Map(), llevar: false, giro: 0, base: null};
@@ -272,7 +300,7 @@ function panelSel() {
     <div class="lets"><button type="button" data-t>Todas (${T.length})</button>${ls.map(l => `<button type="button" data-l="${esc(l.id)}">${esc(l.nombre)}</button>`).join('')}<button type="button" data-n>Ninguna</button></div>
     <div class="lets"><button type="button" data-ll${n ? '' : ' disabled'}${sel.llevar ? ' aria-pressed="true"' : ''}>✥ Llevar a…</button></div>
     <div class="mGiro"><button type="button" data-g="1"${n > 1 ? '' : ' disabled'} aria-label="Girar 1 grado a la izquierda">⟲</button><input type="range" min="-180" max="180" step="1" value="${sel.giro}" data-giro${n > 1 ? '' : ' disabled'} aria-label="Girar las señales marcadas"><b data-gv>${sel.giro}°</b><button type="button" data-g="-1"${n > 1 ? '' : ' disabled'} aria-label="Girar 1 grado a la derecha">⟳</button></div>
-    <div class="lets"><button type="button" data-delsel${n ? '' : ' disabled'} style="color:#b00020">🗑 Borrar las marcadas</button></div>
+    <div class="lets"><button type="button" data-copsel${n ? '' : ' disabled'}>📋 Copiar las marcadas</button><button type="button" data-delsel${n ? '' : ' disabled'} style="color:#b00020">🗑 Borrar las marcadas</button></div>
     <div class="acc"><button type="button" data-x>Cancelar</button><button type="button" class="ok" data-ok>✓ Listo</button></div>`;
   P.style.display = '';
   const gr = P.querySelector('[data-giro]'); gr.oninput = () => giroVivo(+gr.value); gr.onchange = () => giroFin(+gr.value);
@@ -283,6 +311,7 @@ function panelSel() {
     else if (b.hasAttribute('data-n')) sel.ids.clear();
     else if (b.hasAttribute('data-ll')) { sel.llevar = !sel.llevar; $('#mAviso').textContent = 'Tocá el mapa donde va el centro de las señales marcadas'; $('#mAviso').style.display = sel.llevar ? '' : 'none'; panelSel(); return; }
     else if (b.dataset.g) { girarSel(+b.dataset.g); return; }
+    else if (b.hasAttribute('data-copsel')) { const L_ = selSen(); finSel(false); copiar(L_); return; }
     else if (b.hasAttribute('data-delsel')) {
       // se borra en el momento: Cancelar no las recupera
       const ids = selSen().map(e => e.id); if (!confirm(`¿Borrar ${ids.length} señal${ids.length === 1 ? '' : 'es'}? No se puede deshacer (Cancelar no las recupera).`)) return;
@@ -401,9 +430,9 @@ function panelZona(b, nueva) {
   const P = $('#mZonaP');
   if (ls.length && !nueva) {
     const sueltas = l => [...p.items.filter(i => i.cod !== 'PK' && adentro(i)).map(it => ({it})), ...p.laminas.filter(x => x !== l).flatMap(x => sensDe(x).map(it => ({it, de: x})))];
-    P.innerHTML = `<h4>Esta zona ya tiene lámina</h4><small>Las señales que agregaste acá (y las de otra lámina en la misma zona) se suman a la lámina existente, en el lugar que ocupan en el mapa.</small>
+    P.innerHTML = `<h4>Esta zona ya tiene lámina</h4><small>"Lámina nueva con todas": una lámina con las calzadas del mapa y todas las señales de la zona, las que ya estaban y las agregadas, tal como están en el mapa. "Agregar a…": las agregadas se suman al plano existente.</small>
       <div style="display:flex;flex-direction:column;gap:6px;margin:8px 0">${ls.map(l => { const k = sueltas(l).length; return `<button type="button" data-sumar="${esc(l.id)}"${k ? '' : ' disabled'} style="text-align:left;border:1px solid #ddd;border-radius:10px;background:#fff;padding:10px;min-height:44px"><b>Agregar a "${esc(l.nombre)}"</b><br><small>${k ? k + ' señal' + (k === 1 ? '' : 'es') + ' para agregar' : 'no hay señales sueltas para agregar'}</small></button>`; }).join('')}</div>
-      <div class="acc"><button type="button" data-x>Cancelar</button>${n ? '<button type="button" data-nueva>Lámina nueva aparte</button>' : ''}</div>`;
+      <div class="acc"><button type="button" data-x>Cancelar</button><button type="button" data-nueva>Lámina nueva con todas</button></div>`;
     P.style.display = '';
     P.onclick = ev => {
       if (ev.target.closest('[data-x]')) { finZona(); return; }
@@ -415,16 +444,20 @@ function panelZona(b, nueva) {
     };
     return;
   }
-  P.innerHTML = `<h4>Lámina de esta zona</h4><small>${n} señal${n === 1 ? '' : 'es'} adentro. Pasan de las filas de la planilla a una lámina en planta, dibujadas donde están en el mapa, con los bordes de las calzadas.${navigator.onLine ? '' : '<br>Sin internet: las calzadas salen del trazado guardado con "Bajar mapa"; si no hay, solo el eje de la ruta.'}</small>
-    <div class="acc"><button type="button" data-x>Cancelar</button><button type="button" class="ok" data-g${n ? '' : ' disabled'}>Crear lámina</button></div>`;
+  const extra = (p.laminas || []).flatMap(l => sensDe(l)), nt = n + extra.length;
+  P.innerHTML = `<h4>Lámina de esta zona</h4><small>${nt} señal${nt === 1 ? '' : 'es'} adentro${extra.length ? ` (${extra.length} de otra lámina)` : ''}. Pasan de las filas de la planilla a una lámina en planta, dibujadas donde están en el mapa, con los bordes de las calzadas.${navigator.onLine ? '' : '<br>Sin internet: las calzadas salen del trazado guardado con "Bajar mapa"; si no hay, solo el eje de la ruta.'}</small>
+    <div class="acc"><button type="button" data-x>Cancelar</button><button type="button" class="ok" data-g${nt ? '' : ' disabled'}>Crear lámina</button></div>`;
   P.style.display = '';
   P.onclick = async ev => {
     if (ev.target.closest('[data-x]')) { finZona(); return; }
     if (!ev.target.closest('[data-g]')) return;
     P.querySelector('[data-g]').disabled = true; P.querySelector('[data-g]').textContent = 'Armando…';
     try {
-      const r = await window.LAMAPA.crear(A_.proy(), zona.b), p = A_.proy(), ids = new Set(r.ids);
-      p.items = p.items.filter(i => !ids.has(i.id)); (p.laminas || (p.laminas = [])).push(r.lam); A_.save(); A_.renderTabla && A_.renderTabla();
+      const r = await window.LAMAPA.crear(A_.proy(), zona.b, {extra}), p = A_.proy(), ids = new Set(r.ids);
+      p.items = p.items.filter(i => !ids.has(i.id));
+      // las que venían de otra lámina salen de ella; si una lámina queda sin señales, se borra
+      for (const l of p.laminas || []) l.el = l.el.filter(e => !(e.t === 'sen' && ids.has(e.id)));
+      p.laminas = (p.laminas || []).filter(l => l.el.some(e => e.t === 'sen')); (p.laminas || (p.laminas = [])).push(r.lam); A_.save(); A_.renderTabla && A_.renderTabla();
       finZona(); $('#dMapa').close();
       A_.toast(`Lámina creada (${r.ids.length} señales, escala 1:${r.escala}): revisala y ajustala`);
       window.LAM.editar(r.lam);
@@ -541,13 +574,14 @@ window.abrirMapa = async A => {
     mapa.on('dragstart', () => { siguiendo = false; $('#mYo').setAttribute('aria-pressed', 'false'); });
     mapa.on('locationerror', () => A.toast('No se pudo obtener tu ubicación'));
     mapa.on('click', ev => {
+      if (pegando) { pegar(ev.latlng); return; }
       if (sel) { if (sel.llevar) llevarSel(ev.latlng); return; }
       if (zona) { clicZona(ev.latlng); return; }
       if (lamUb) { lamUb.c = [ev.latlng.lat, ev.latlng.lng]; aplicarLam(); return; }
       if (posteAbierto) { const s = posteAbierto.st; s.lat = +ev.latlng.lat.toFixed(7); s.lon = +ev.latlng.lng.toFixed(7); s.ubic = 'mapa'; if (!s.tocado) s.km = null; posteAbierto.pintar(); return; }
-      if (agregar) { agregar = false; $('#mNueva').setAttribute('aria-pressed', 'false'); $('#mAviso').style.display = 'none'; $('#dMapa').close(); A_.nuevaEn(ev.latlng.lat, ev.latlng.lng); return; }
+      if (agregar) { ultPos = [ev.latlng.lat, ev.latlng.lng]; agregar = false; $('#mNueva').setAttribute('aria-pressed', 'false'); $('#mAviso').style.display = 'none'; $('#dMapa').close(); A_.nuevaEn(ev.latlng.lat, ev.latlng.lng); return; }
       if (!ubicar) return;
-      ubicar.lat = +ev.latlng.lat.toFixed(7); ubicar.lon = +ev.latlng.lng.toFixed(7); ubicar.ubic = 'mapa'; A.save();
+      ultPos = [ev.latlng.lat, ev.latlng.lng]; ubicar.lat = +ev.latlng.lat.toFixed(7); ubicar.lon = +ev.latlng.lng.toFixed(7); ubicar.ubic = 'mapa'; A.save();
       const it = ubicar; A.actualizarKm(it, it.cod !== 'PK' && isNaN(A.progNum(it.prog))).then(t => A.toast(t ? 'Señal ubicada · Km ' + t : `Señal ubicada (Km ${it.prog || '—'}): arrastrala para afinar`));
       ubicar = null; $('#mAviso').style.display = 'none'; dibujar(A);
     });
@@ -566,6 +600,11 @@ window.abrirMapa = async A => {
     panelPoste({id: o.id, km: +(it ? it.val : q.km), est: o.est || '', lat: o.lat != null ? +o.lat : null, lon: o.lon != null ? +o.lon : null, ubic: o.ubic || 'gps', tocado: true});
   });
   d.addEventListener('click', ev => {
+    const b = ev.target.closest('[data-cop]'); if (!b) return;
+    const it = window.APP.todasSenales(A.proy()).find(i => i.id === b.dataset.cop); if (!it) return;
+    mapa.closePopup(); copiar([it]);
+  });
+  d.addEventListener('click', ev => {
     const b = ev.target.closest('[data-del]'); if (!b) return;
     const it = window.APP.todasSenales(A.proy()).find(i => i.id === b.dataset.del); if (!it) return;
     if (!confirm(`¿Borrar ${it.cod === 'PK' ? 'el poste ' + it.val : it.cod + ' del Km ' + (it.prog || '—')}? No se puede deshacer.`)) return;
@@ -575,6 +614,7 @@ window.abrirMapa = async A => {
   }
   setTimeout(() => mapa.invalidateSize(), 50);
   if (sel) { sel = null; $('#mSelP').style.display = 'none'; }
+  pegando = false;
   ubicar = null; agregar = false; $('#mNueva').setAttribute('aria-pressed', 'false'); $('#mAviso').style.display = 'none';
   const ed = A.editando();
   if (ed && !tieneGps(ed)) { ubicar = ed; $('#mAviso').textContent = `Tocá el mapa donde está la señal ${ed.cod} del Km ${ed.prog || 'PK ' + ed.val} para ubicarla.`; $('#mAviso').style.display = ''; }
@@ -582,10 +622,11 @@ window.abrirMapa = async A => {
   // recién importado (o con señales sin ubicar): se ubican solas por su Km, y las láminas a escala con sus señales de referencia
   const faltan = window.APP.todasSenales(A.proy()).filter(i => !tieneGps(i)).length;
   if (faltan && String(A.proy().ruta || '').trim() && !ed) setTimeout(() => ubicarPorKm(), 300);
-  siguiendo = !ed; $('#mYo').setAttribute('aria-pressed', siguiendo);   // editando una señal: el mapa se queda en la señal
+  siguiendo = !ed && !ultPos; $('#mYo').setAttribute('aria-pressed', siguiendo);   // editando una señal: el mapa se queda en la señal
   seguirYo();
   setTimeout(() => {
     if (ed && tieneGps(ed)) mapa.setView([+ed.lat, +ed.lon], 17);
+    else if (ultPos) mapa.setView(ultPos, Math.max(mapa.getZoom(), 17));
     else if (capa.getLayers().length) ajustar();
     else if (!ubicar) { if (yoPos) mapa.setView(yoPos, 16); else centrarYo = true; }
   }, 80);
