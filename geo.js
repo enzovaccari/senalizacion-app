@@ -17,6 +17,7 @@ async function cargar(ruta) {
   } catch (e) { eje = null; }
   cache.set(n, eje); return eje;
 }
+const EXT = 1500;   // metros que se prolonga el eje en sus puntas
 // punto más cercano del eje: Km (m), distancia al eje (m) y sentido del eje en ese lugar
 function km(eje, la, lo) {
   if (!eje) return null;
@@ -24,7 +25,9 @@ function km(eje, la, lo) {
   for (const q of eje.tramos) for (let i = 0; i < q.length - 1; i++) {
     const [a1, o1, k1] = q[i], [a2, o2, k2] = q[i + 1];
     const x1 = (o1 - lo) * kx, y1 = (a1 - la) * K, x2 = (o2 - lo) * kx, y2 = (a2 - la) * K, dx = x2 - x1, dy = y2 - y1, L = dx * dx + dy * dy || 1e-9;
-    const t = Math.max(0, Math.min(1, -(x1 * dx + y1 * dy) / L)), d = Math.hypot(x1 + t * dx, y1 + t * dy);
+    // en las puntas del eje se sigue derecho hasta 1.5 km (señales antes del primer poste o después del último)
+    const lm = Math.sqrt(L), t0 = i === 0 ? -EXT / lm : 0, t1 = i === q.length - 2 ? 1 + EXT / lm : 1;
+    const t = Math.max(t0, Math.min(t1, -(x1 * dx + y1 * dy) / L)), d = Math.hypot(x1 + t * dx, y1 + t * dy);
     if (!mejor || d < mejor.dist) {
       // de qué lado del eje está el punto, mirando hacia donde crece la progresiva
       const s = k2 >= k1 ? 1 : -1, px = -(x1 + t * dx), py = -(y1 + t * dy), cruz = (dx * s) * py - (dy * s) * px;
@@ -37,9 +40,12 @@ function km(eje, la, lo) {
 const CORRIDO = {D: 8, LD: 25, I: -8, LI: -25, A: 0};
 function punto(eje, m, lado) {
   if (!eje || !isFinite(m)) return null;
+  // si el Km cae antes del primer poste o después del último (hasta 1.5 km), se prolonga el primer o el último tramo
+  const fuera = (q, i) => { const [, , k1] = q[i], [, , k2] = q[i + 1]; if (k1 === k2) return false; const t = (m - k1) / (k2 - k1), L = Math.abs(k2 - k1);
+    return (i === 0 && t < 0 && -t * L <= EXT) || (i === q.length - 2 && t > 1 && (t - 1) * L <= EXT); };
   for (const q of eje.tramos) for (let i = 0; i < q.length - 1; i++) {
     const [a1, o1, k1] = q[i], [a2, o2, k2] = q[i + 1];
-    if (!(Math.min(k1, k2) <= m && m <= Math.max(k1, k2)) || k1 === k2) continue;
+    if ((!(Math.min(k1, k2) <= m && m <= Math.max(k1, k2)) || k1 === k2) && !fuera(q, i)) continue;
     const t = (m - k1) / (k2 - k1), la = a1 + t * (a2 - a1), lo = o1 + t * (o2 - o1);
     const K = 111320, kx = K * Math.cos(la * Math.PI / 180), s = k2 > k1 ? 1 : -1;
     let ex = (o2 - o1) * kx * s, ey = (a2 - a1) * K * s; const L = Math.hypot(ex, ey) || 1; ex /= L; ey /= L;
