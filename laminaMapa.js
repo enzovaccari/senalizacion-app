@@ -13,12 +13,19 @@ const clave = b => `https://osm.senal/${b.s.toFixed(4)},${b.w.toFixed(4)},${b.n.
 const contiene = (a, b) => a.s <= b.s && a.w <= b.w && a.n >= b.n && a.e >= b.e;
 function indice() { try { return JSON.parse(localStorage.getItem('senal-osm-idx') || '[]'); } catch (e) { return []; } }
 function guardarIndice(ix) { try { localStorage.setItem('senal-osm-idx', JSON.stringify(ix.slice(-200))); } catch (e) {} }
+const SERVIDORES = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
 async function bajarOSM(b) {
   const q = `[out:json][timeout:25];way["highway"](${b.s},${b.w},${b.n},${b.e});out tags geom;`;
-  const ctl = new AbortController(); setTimeout(() => ctl.abort(), 30000);
-  const r = await fetch('https://overpass-api.de/api/interpreter', {method: 'POST', body: 'data=' + encodeURIComponent(q), signal: ctl.signal});
-  if (!r.ok) throw new Error('OSM ' + r.status);
-  const j = await r.json();
+  let j = null, err = null;
+  for (const url of SERVIDORES) {
+    try {
+      const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 25000);
+      const r = await fetch(url, {method: 'POST', body: 'data=' + encodeURIComponent(q), signal: ctl.signal}); clearTimeout(t);
+      if (!r.ok) throw new Error('OSM ' + r.status);
+      j = await r.json(); break;
+    } catch (e) { err = e; }
+  }
+  if (!j) throw err || new Error('OSM');
   const ways = (j.elements || []).filter(w => w.geometry && w.tags && w.tags.highway && !NO_CALLE.test(w.tags.highway))
     .map(w => ({id: w.id, tags: {highway: w.tags.highway, junction: w.tags.junction, oneway: w.tags.oneway, lanes: w.tags.lanes, width: w.tags.width, ref: w.tags.ref, name: w.tags.name}, g: w.geometry.map(p => [+p.lat.toFixed(6), +p.lon.toFixed(6)])}));
   try { const c = await caches.open(CACHE); await c.put(clave(b), new Response(JSON.stringify(ways), {headers: {'Content-Type': 'application/json'}})); const ix = indice().filter(x => !contiene(b, x)); ix.push(b); guardarIndice(ix); } catch (e) {}
@@ -124,6 +131,8 @@ async function crear(p, b, opciones = {}) {
   // al girar, el recuadro crece: se ajusta a las señales de la zona con un margen (así la escala es la más grande posible)
   const todas = [...p.items, ...(opciones.extra || [])];   // extra: señales de otras láminas que caen en la zona
   const ss = todas.filter(i => i.cod !== 'PK' && i.lat != null && dentro(+i.lat, +i.lon)).map(i => rot(xy(+i.lat, +i.lon)));
+  // lo dibujado en el croquis dentro de la zona también entra en la lámina
+  (p.croquis || []).forEach(w => w.g.forEach(([la, lo]) => { if (dentro(la, lo)) ss.push(rot(xy(la, lo))); }));
   if (ss.length) {
     const m0 = 45, cu = [Math.min(...ss.map(q => q[0])) - m0, Math.max(...ss.map(q => q[0])) + m0], cv = [Math.min(...ss.map(q => q[1])) - m0, Math.max(...ss.map(q => q[1])) + m0];
     const fit = (a, b, lo, hi, min) => { let x = Math.max(a, lo), y = Math.min(b, hi); if (y - x < min) { const c = (x + y) / 2; x = Math.max(lo, c - min / 2); y = Math.min(hi, c + min / 2); } return [x, y]; };
@@ -140,8 +149,12 @@ async function crear(p, b, opciones = {}) {
   const el = [];
   // calles: OpenStreetMap; si no hay, el eje DNV de la ruta
   let ways = await trazado(b), fuente = 'OpenStreetMap';
+  const cerca = ([la, lo]) => la > b.s - 0.003 && la < b.n + 0.003 && lo > b.w - 0.003 && lo < b.e + 0.003;
+  const cro = (p.croquis || []).filter(w => w.g.some(cerca)).map(w => ({tags: w.tags, g: w.g}));
+  if (ways && ways.length) { if (cro.length) { ways = [...ways, ...cro]; fuente += ' y croquis'; } }
+  else if (cro.length) { ways = cro; fuente = 'croquis dibujado en el mapa'; }
   if (!ways || !ways.length) {
-    ways = []; fuente = 'eje DNV (sin trazado de OpenStreetMap guardado para esta zona)';
+    ways = []; fuente = 'eje DNV (sin trazado de OpenStreetMap ni croquis para esta zona)';
     if (eje) eje.tramos.forEach(q => { const g = q.filter(pt => pt[0] > b.s - 0.003 && pt[0] < b.n + 0.003 && pt[1] > b.w - 0.003 && pt[1] < b.e + 0.003).map(pt => [pt[0], pt[1]]); if (g.length > 1) ways.push({tags: {highway: 'primary', ref: String(p.ruta)}, g}); });
   }
   if (ways.length) {

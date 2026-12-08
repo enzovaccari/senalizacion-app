@@ -32,12 +32,13 @@ function armar() {
         <button id="mZona"><i>▭</i>Lámina de una zona (rotonda, empalme)</button>
         <button id="mLamUb"><i>⊕</i>Ubicar una lámina en el mapa</button>
         <button id="mSel"><i>⬚</i>Mover varias señales juntas</button>
+        <button id="mCro"><i>✎</i>Dibujar calzadas (croquis para láminas)</button>
         <button id="mBajar"><i>⬇</i>Bajar mapa de la ruta</button>
         <button id="mSin" hidden><i>?</i><span></span></button>
       </div>
       <button id="mMas" aria-expanded="false" aria-label="Opciones del mapa">☰</button>
     </div>
-    <div id="mYoKm" class="mYoKm" style="display:none"></div><div id="mPosteP" class="mPoste" style="display:none"></div><div id="mSinP" class="mPoste" style="display:none"></div><div id="mZonaP" class="mPoste" style="display:none"></div><div id="mLamP" class="mPoste" style="display:none"></div><div id="mSelP" class="mPoste" style="display:none"></div>`;
+    <div id="mYoKm" class="mYoKm" style="display:none"></div><div id="mPosteP" class="mPoste" style="display:none"></div><div id="mSinP" class="mPoste" style="display:none"></div><div id="mZonaP" class="mPoste" style="display:none"></div><div id="mLamP" class="mPoste" style="display:none"></div><div id="mSelP" class="mPoste" style="display:none"></div><div id="mCroP" class="mPoste" style="display:none"></div>`;
   document.body.appendChild(d);
   const st = document.createElement('style');
   st.textContent = `.dmapa{width:98vw;max-width:98vw;height:96vh;max-height:96vh;padding:0;overflow:hidden}.dmapa #mMapa{position:absolute;left:0;right:0;top:40px;bottom:0;height:auto}
@@ -73,6 +74,7 @@ function armar() {
   $('#mBajar').onclick = () => { menu(false); bajarZona(); };
   $('#mKm').onclick = () => { menu(false); ubicarPorKm(); };
   $('#mSel').onclick = () => { menu(false); empezarSel(); };
+  $('#mCro').onclick = () => { menu(false); empezarCro(); };
   // lámina de una zona: se tocan dos esquinas opuestas; las señales de adentro pasan a una lámina en planta
   $('#mZona').onclick = () => { zona = {pts: []}; $('#mAviso').textContent = 'Tocá una esquina de la zona (rotonda, empalme…)'; $('#mAviso').style.display = ''; };
   // ubicar una lámina entera: se elige la lámina y se toca dónde va el empalme; después se gira y se agranda a gusto
@@ -204,7 +206,7 @@ function dibujar(A) {
     m.on('dragend', async () => { const q = m.getLatLng(); ultPos = [q.lat, q.lng]; it.lat = +q.lat.toFixed(7); it.lon = +q.lng.toFixed(7); it.ubic = 'mapa'; A.save();
       if (pk) { window.__app.posteComun(A.proy(), it); A.toast(`Poste ${it.val} movido`); dibujar(A); return; } const antes = it.prog, t = it.cod === 'PK' ? false : await A.actualizarKm(it, true); if (t) { delete it.kmMano; delete it.kmMapa; } A.toast(t ? `Km ${antes || '—'} → ${t}` : 'Ubicación corregida (fuera del eje de la ruta: el Km no cambió)'); dibujar(A); });
   });
-  dibujarPostes(A);
+  dibujarPostes(A); dibujarCro();
   const sin = T.filter(i => !tieneGps(i)).length, bs = $('#mSin');
   if (bs) { bs.hidden = !sin; bs.querySelector('span').textContent = `Sin ubicar (${sin}): elegir y tocar el mapa`; }
   $('#mTit').textContent = `Mapa · ${T.length - sin} señales ubicadas${sin ? ` · ${sin} sin ubicación` : ''}`;
@@ -321,6 +323,62 @@ function panelSel() {
     else if (b.hasAttribute('data-ok')) { finSel(false); return; }
     dibujar(A_); panelSel();
     if (b.hasAttribute('data-t') || b.dataset.l) { const L_ = selSen(); if (L_.length) mapa.fitBounds(window.L.latLngBounds(L_.map(e => [+e.lat, +e.lon])).pad(0.3), {maxZoom: 17}); }
+  };
+}
+// ---- croquis de calzadas: el usuario dibuja sobre el mapa (satélite) las calzadas de un empalme;
+// las láminas de zona dibujan sus bordes igual que con OpenStreetMap ----
+const TIPOS_CRO = {ruta: {nom: 'Ruta', tags: {highway: 'primary', width: '7.2'}}, ramal: {nom: 'Ramal', tags: {highway: 'primary_link', width: '4.5', oneway: 'yes'}}, calle: {nom: 'Calle', tags: {highway: 'residential', width: '6'}}, rotonda: {nom: 'Rotonda', tags: {highway: 'primary', junction: 'roundabout', width: '8'}}};
+let cro = null, capaCro = null;
+function dibujarCro() {
+  const L = window.L; if (!capaCro) capaCro = L.layerGroup().addTo(mapa); capaCro.clearLayers();
+  for (const w of A_.proy().croquis || []) {
+    const ln = L.polyline(w.g, {color: '#ff6d00', weight: Math.max(3, +w.tags.width / 1.5 || 4), opacity: 0.75}).addTo(capaCro);
+    if (!cro) ln.bindPopup(() => { const d = document.createElement('div'); d.innerHTML = `<b>Croquis: ${esc((TIPOS_CRO[w.tipo] || {}).nom || 'calzada')}</b><div class="row"><button style="color:#b00020">Borrar este tramo</button></div>`; d.querySelector('button').onclick = () => { const p = A_.proy(); p.croquis = p.croquis.filter(x => x !== w); A_.save(); mapa.closePopup(); dibujarCro(); }; return d; });
+  }
+  if (cro && cro.pts.length) {
+    L.polyline(cro.pts, {color: '#ff6d00', weight: 4, dashArray: '6 6'}).addTo(capaCro);
+    cro.pts.forEach(q => L.circleMarker(q, {radius: 4, color: '#ff6d00', fillColor: '#fff', fillOpacity: 1, weight: 2, interactive: false}).addTo(capaCro));
+  }
+}
+function empezarCro() {
+  sel = null; $('#mSelP').style.display = 'none'; ubicar = null; agregar = false; lamUb = null; pegando = false;
+  cro = {tipo: 'ruta', pts: []};
+  // con satélite se ve mejor la calzada
+  mapa.eachLayer(l => { if (l._url && /arcgis/.test(l._url)) cro.satYa = true; });
+  panelCro(); dibujar(A_);
+}
+function guardarTramoCro() {
+  if (cro.pts.length < 2) return false;
+  const p = A_.proy(); (p.croquis || (p.croquis = [])).push({id: Math.random().toString(36).slice(2, 9), tipo: cro.tipo, tags: {...TIPOS_CRO[cro.tipo].tags}, g: cro.pts.map(([a, o]) => [+a.toFixed(6), +o.toFixed(6)])});
+  cro.pts = []; A_.save(); return true;
+}
+function clicCro(ll) {
+  const q = [ll.lat, ll.lng];
+  if (cro.tipo === 'rotonda') {
+    if (!cro.pts.length) { cro.pts = [q]; panelCro(); dibujarCro(); return; }
+    // centro y borde: anillo por el medio de la calzada de la rotonda
+    const [la0, lo0] = cro.pts[0], kx = K_ * Math.cos(la0 * Math.PI / 180), r = Math.hypot((q[0] - la0) * K_, (q[1] - lo0) * kx) - 4;
+    if (r < 5) { A_.toast('Tocá el borde de afuera de la rotonda, más lejos del centro'); return; }
+    cro.pts = Array.from({length: 41}, (_, i) => { const a = i / 40 * 2 * Math.PI; return [la0 + r * Math.sin(a) / K_, lo0 + r * Math.cos(a) / kx]; });
+    guardarTramoCro(); panelCro(); dibujarCro(); A_.toast('Rotonda agregada al croquis'); return;
+  }
+  cro.pts.push(q); panelCro(); dibujarCro();
+}
+function finCro() { if (cro && cro.pts.length > 1 && cro.tipo !== 'rotonda') guardarTramoCro(); cro = null; $('#mCroP').style.display = 'none'; $('#mAviso').style.display = 'none'; dibujarCro(); }
+function panelCro() {
+  const P = $('#mCroP'), n = cro.pts.length, rot = cro.tipo === 'rotonda', tramos = (A_.proy().croquis || []).length;
+  P.innerHTML = `<h4>Croquis de calzadas · ${tramos} tramo${tramos === 1 ? '' : 's'}</h4><small>${rot ? (n ? 'Ahora tocá el borde de afuera de la rotonda.' : 'Tocá el centro de la rotonda.') : 'Tocá puntos siguiendo el centro de la calzada. "Tramo listo" y seguís con otra.'} Conviene la capa Satélite.</small>
+    <div class="lets">${Object.entries(TIPOS_CRO).map(([k, t]) => `<button type="button" data-tipo="${k}"${cro.tipo === k ? ' aria-pressed="true"' : ''}>${t.nom}</button>`).join('')}</div>
+    <div class="lets"><button type="button" data-des${n ? '' : ' disabled'}>↶ Último punto</button><button type="button" data-tramo${n > 1 && !rot ? '' : ' disabled'}>Tramo listo</button></div>
+    <div class="acc"><button type="button" class="ok" data-ok>✓ Terminar</button></div>`;
+  P.style.display = '';
+  P.onclick = ev => {
+    const b = ev.target.closest('button'); if (!b || b.disabled) return;
+    if (b.dataset.tipo) { if (cro.pts.length > 1 && cro.tipo !== 'rotonda') guardarTramoCro(); cro.pts = []; cro.tipo = b.dataset.tipo; }
+    else if (b.hasAttribute('data-des')) cro.pts.pop();
+    else if (b.hasAttribute('data-tramo')) guardarTramoCro();
+    else if (b.hasAttribute('data-ok')) { finCro(); A_.toast('Croquis guardado: las láminas de zona lo usan para dibujar las calzadas'); return; }
+    panelCro(); dibujarCro();
   };
 }
 // ---- ubicar una lámina entera en el mapa ----
@@ -574,6 +632,7 @@ window.abrirMapa = async A => {
     mapa.on('dragstart', () => { siguiendo = false; $('#mYo').setAttribute('aria-pressed', 'false'); });
     mapa.on('locationerror', () => A.toast('No se pudo obtener tu ubicación'));
     mapa.on('click', ev => {
+      if (cro) { clicCro(ev.latlng); return; }
       if (pegando) { pegar(ev.latlng); return; }
       if (sel) { if (sel.llevar) llevarSel(ev.latlng); return; }
       if (zona) { clicZona(ev.latlng); return; }
@@ -614,7 +673,7 @@ window.abrirMapa = async A => {
   }
   setTimeout(() => mapa.invalidateSize(), 50);
   if (sel) { sel = null; $('#mSelP').style.display = 'none'; }
-  pegando = false;
+  pegando = false; if (cro) finCro();
   ubicar = null; agregar = false; $('#mNueva').setAttribute('aria-pressed', 'false'); $('#mAviso').style.display = 'none';
   const ed = A.editando();
   if (ed && !tieneGps(ed)) { ubicar = ed; $('#mAviso').textContent = `Tocá el mapa donde está la señal ${ed.cod} del Km ${ed.prog || 'PK ' + ed.val} para ubicarla.`; $('#mAviso').style.display = ''; }
