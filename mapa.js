@@ -154,7 +154,13 @@ async function ubicarPorKm() {
   let nl = 0;
   for (const l of (p.laminas || [])) {
     const pend = l.el.filter(e => e.t === 'sen' && !e.demarcacion && !tieneGps(e)); if (!pend.length || !window.LAMAPA) continue;
-    const g = await window.LAMAPA.georref(p, l); if (!g) continue;
+    const g = await window.LAMAPA.georref(p, l);
+    if (!g) {
+      // sin señales con Km propio, pero la lámina tiene su lugar en la planilla: se centra en ese Km (después se gira a mano)
+      const sinKm = pend.every(e => e.sinKm || e.kmAuto), kl = A.progNum(l.tras || l.km);
+      if (sinKm && !isNaN(kl)) { const c = window.GEO.punto(eje, ref ? window.GEO.aDnv(ref, kl) : kl, 'A'); if (c) { colocarLam(l, [c.lat, c.lon]); n += pend.length; nl++; } }
+      continue;
+    }
     pend.forEach(e => { const q = g.aGeo(e.x, e.y, e); if (!q) return; e.lat = q[0]; e.lon = q[1]; e.ubic = 'km'; n++; });
     nl++; l.georref = {apoyos: g.apoyos, err: g.err, escala: g.escala};
   }
@@ -213,24 +219,29 @@ function escalaNotas(l) {
   rs.sort((u, v) => u - v); const r = rs[Math.floor(rs.length / 2)];
   return r > 0.3 && r < 40 ? r : null;
 }
-function empezarLam(l) {
-  $('#mLamP').style.display = 'none';
+function datosLam(l) {
   const sens = l.el.filter(e => e.t === 'sen' && !e.demarcacion);
   const cx = sens.reduce((a, e) => a + e.x, 0) / sens.length, cy = sens.reduce((a, e) => a + e.y, 0) / sens.length;
-  const ext = Math.max(...sens.map(e => Math.hypot(e.x - cx, e.y - cy)), 10);
-  const sn = escalaNotas(l);
-  lamUb = {l, sens, cx, cy, s: sn || 300 / ext, deNotas: !!sn, rot: 0, c: null};
+  const ext = Math.max(...sens.map(e => Math.hypot(e.x - cx, e.y - cy)), 10), sn = escalaNotas(l);
+  return {l, sens, cx, cy, s: sn || 300 / ext, deNotas: !!sn, rot: 0, c: null};
+}
+function ponerLam(u) {
+  const [la0, lo0] = u.c, kx = K_ * Math.cos(la0 * Math.PI / 180), a = u.rot * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a);
+  for (const e of u.sens) { const x = (e.x - u.cx) * u.s, y = -(e.y - u.cy) * u.s, E = x * ca - y * sa, N = x * sa + y * ca; e.lat = +(la0 + N / K_).toFixed(7); e.lon = +(lo0 + E / kx).toFixed(7); e.ubic = 'km'; }
+  u.l.ubicLam = {c: u.c, s: u.s, rot: u.rot};   // se recuerda para seguir ajustándola
+}
+function colocarLam(l, c) { const u = datosLam(l); u.c = c; ponerLam(u); }
+function empezarLam(l) {
+  $('#mLamP').style.display = 'none';
+  // si ya está ubicada, se sigue desde ahí (solo girar y ajustar)
+  if (l.ubicLam) { lamUb = {...datosLam(l), ...l.ubicLam}; lamUb.previa = {...l.ubicLam}; aplicarLam(); mapa.setView(lamUb.c, Math.max(mapa.getZoom(), 16)); return; }
+  lamUb = datosLam(l);
   $('#mAviso').textContent = `Tocá en el mapa dónde va el centro de "${l.nombre}" (el empalme)`; $('#mAviso').style.display = '';
 }
 function aplicarLam() {
   const u = lamUb; if (!u || !u.c) return;
   $('#mAviso').style.display = 'none';
-  const [la0, lo0] = u.c, kx = K_ * Math.cos(la0 * Math.PI / 180), a = u.rot * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a);
-  for (const e of u.sens) {
-    const x = (e.x - u.cx) * u.s, y = -(e.y - u.cy) * u.s;   // metros: este, norte (antes de girar)
-    const E = x * ca - y * sa, N = x * sa + y * ca;
-    e.lat = +(la0 + N / K_).toFixed(7); e.lon = +(lo0 + E / kx).toFixed(7); e.ubic = 'km';
-  }
+  ponerLam(u);
   dibujar(A_);
   const P = $('#mLamP');
   P.innerHTML = `<h4>Ubicar "${esc(u.l.nombre)}"</h4><small>Tocá el mapa para moverla. Girala y ajustá el tamaño hasta que coincida con el empalme; después acomodá cada señal arrastrándola.${u.deNotas ? '<br>Tamaño sacado de las distancias escritas en la lámina.' : ''}</small>
@@ -241,7 +252,7 @@ function aplicarLam() {
     const b = ev.target.closest('button'); if (!b) return;
     if (b.dataset.r) { u.rot = (u.rot + +b.dataset.r) % 360; aplicarLam(); }
     else if (b.dataset.s) { u.s *= +b.dataset.s; aplicarLam(); }
-    else if (b.hasAttribute('data-x')) { u.sens.forEach(e => { delete e.lat; delete e.lon; delete e.ubic; }); lamUb = null; P.style.display = 'none'; dibujar(A_); }
+    else if (b.hasAttribute('data-x')) { if (u.previa) { Object.assign(u, u.previa); ponerLam(u); } else { u.sens.forEach(e => { delete e.lat; delete e.lon; delete e.ubic; }); delete u.l.ubicLam; } lamUb = null; P.style.display = 'none'; dibujar(A_); }
     else if (b.hasAttribute('data-g')) {
       // cada señal toma el Km de donde quedó (las que tenían Km escrito lo conservan)
       const eje = await A_.ejeProy(), ref = await AP().refModo();
