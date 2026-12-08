@@ -31,12 +31,13 @@ function armar() {
         <button id="mKm"><i>≈</i>Ubicar por Km las que faltan</button>
         <button id="mZona"><i>▭</i>Lámina de una zona (rotonda, empalme)</button>
         <button id="mLamUb"><i>⊕</i>Ubicar una lámina en el mapa</button>
+        <button id="mSel"><i>⬚</i>Mover varias señales juntas</button>
         <button id="mBajar"><i>⬇</i>Bajar mapa de la ruta</button>
         <button id="mSin" hidden><i>?</i><span></span></button>
       </div>
       <button id="mMas" aria-expanded="false" aria-label="Opciones del mapa">☰</button>
     </div>
-    <div id="mYoKm" class="mYoKm" style="display:none"></div><div id="mPosteP" class="mPoste" style="display:none"></div><div id="mSinP" class="mPoste" style="display:none"></div><div id="mZonaP" class="mPoste" style="display:none"></div><div id="mLamP" class="mPoste" style="display:none"></div>`;
+    <div id="mYoKm" class="mYoKm" style="display:none"></div><div id="mPosteP" class="mPoste" style="display:none"></div><div id="mSinP" class="mPoste" style="display:none"></div><div id="mZonaP" class="mPoste" style="display:none"></div><div id="mLamP" class="mPoste" style="display:none"></div><div id="mSelP" class="mPoste" style="display:none"></div>`;
   document.body.appendChild(d);
   const st = document.createElement('style');
   st.textContent = `.dmapa{width:98vw;max-width:98vw;height:96vh;max-height:96vh;padding:0;overflow:hidden}.dmapa #mMapa{position:absolute;left:0;right:0;top:40px;bottom:0;height:auto}
@@ -58,7 +59,7 @@ function armar() {
   .mpopsen{display:flex;justify-content:center;margin:2px 0 8px}.mpopsen svg{width:230px;height:auto;max-height:200px;max-width:65vw}
   .dmapa .mAviso{background:#fff3c4;color:#000;padding:8px 14px;font-weight:600}
   .dmapa{position:relative}#mYo[aria-pressed=true]{background:#1a73e8!important;color:#fff}.mYoKm{position:absolute;left:50%;transform:translateX(-50%);top:48px;z-index:1000;background:#1a73e8;color:#fff;font:700 13px system-ui;padding:5px 10px;border-radius:9px;box-shadow:0 2px 8px #0006;pointer-events:none;white-space:nowrap}
-  .mk{background:none;border:0}.mk svg{filter:drop-shadow(0 1px 2px #0008)}.mk b{position:absolute;left:100%;top:0;font:700 11px system-ui;background:#fff;color:#000;padding:0 3px;border-radius:3px;white-space:nowrap}
+  .mk{background:none;border:0}.mkSel svg{outline:3px solid #ff6d00;outline-offset:2px;border-radius:4px;background:#ff6d0040}.mk svg{filter:drop-shadow(0 1px 2px #0008)}.mk b{position:absolute;left:100%;top:0;font:700 11px system-ui;background:#fff;color:#000;padding:0 3px;border-radius:3px;white-space:nowrap}
   .mpop table{border-collapse:collapse;width:auto}.mkAprox{opacity:.6}.mkAprox b{background:#fff3c4!important}.mpop td,.mpop tr{border:0!important;height:auto!important;padding:1px 8px 1px 0!important;vertical-align:top;background:none!important;font-size:13px}.mpop .row{display:flex;gap:6px;margin-top:8px}.mpop button,.mpop a{border:1px solid #ccc;border-radius:8px;padding:6px 10px;background:#f4f4f4;color:#000;text-decoration:none;font-weight:600}`;
   document.head.appendChild(st);
   d.querySelector('[data-close]').onclick = () => d.close();
@@ -71,6 +72,7 @@ function armar() {
   $('#mMenu').addEventListener('click', e => { if (e.target.closest('button')) menu(false); });
   $('#mBajar').onclick = () => { menu(false); bajarZona(); };
   $('#mKm').onclick = () => { menu(false); ubicarPorKm(); };
+  $('#mSel').onclick = () => { menu(false); empezarSel(); };
   // lámina de una zona: se tocan dos esquinas opuestas; las señales de adentro pasan a una lámina en planta
   $('#mZona').onclick = () => { zona = {pts: []}; $('#mAviso').textContent = 'Tocá una esquina de la zona (rotonda, empalme…)'; $('#mAviso').style.display = ''; };
   // ubicar una lámina entera: se elige la lámina y se toca dónde va el empalme; después se gira y se agranda a gusto
@@ -181,14 +183,16 @@ async function ubicarPorKm() {
 function dibujar(A) {
   const L = window.L, p = A.proy();
   dibujarEje(A);
-  capa.clearLayers();
+  capa.clearLayers(); mkPor.clear();
   const T = window.APP.todasSenales(p);
   T.filter(tieneGps).forEach(it => {
     const s = A.sen(it.cod), pk = it.cod === 'PK';
     const svg = A.svgSen(s, it.val, 34, A.espejo(false, s, it), A.picDe(it), window.APP.layDe(it), it.rot);
     const aprox = it.ubic === 'km';   // ubicada por su progresiva (aproximada): se ve más clara hasta que la confirmen
-    const icon = L.divIcon({className: 'mk' + (aprox ? ' mkAprox' : ''), html: svg + `<b>${aprox ? '≈ ' : ''}${esc(A.rotulo(it))}</b>`, iconSize: [34, 34], iconAnchor: [17, 17]});
-    const m = L.marker([+it.lat, +it.lon], {icon, draggable: true, title: `${it.prog || ''} ${it.cod}`}).addTo(capa);
+    const marcada = sel && sel.ids.has(it.id);
+    const icon = L.divIcon({className: 'mk' + (aprox ? ' mkAprox' : '') + (marcada ? ' mkSel' : ''), html: svg + `<b>${aprox ? '≈ ' : ''}${esc(A.rotulo(it))}</b>`, iconSize: [34, 34], iconAnchor: [17, 17]});
+    const m = L.marker([+it.lat, +it.lon], {icon, draggable: true, title: `${it.prog || ''} ${it.cod}`}).addTo(capa); mkPor.set(it.id, m);
+    if (sel && !pk) { enSel(m, it); return; }
     const pm = A.progNum(it.prog), real = window.__app.modoReal();
     const filas = [['Km', it.prog + (it.kmMapa && it.kmMapa !== it.prog ? ` (mapa: ${it.kmMapa})` : '')], ['Km KMZ', real && it.kmD != null && !pk ? window.GEO.texto(it.kmD) : ''], ['Desde el poste', !pk && isFinite(pm) ? `Poste ${Math.floor(pm / 1000)} + ${Math.round(pm % 1000)} m${real ? '' : ' (KMZ)'}` : ''], ['Según el KMZ', pk ? difKmz(it) : ''], ['Lámina', it._lam ? ((A.proy().laminas || []).find(l => l.id === it._lam) || {}).nombre : ''], ['Lado', A.LADOS[it.lado]], ['Señal', it.cod + ' — ' + s.nom], ['Valor', it.cod === 'INF' ? '' : it.val], ['Texto', it.ley], ['Qué hacer', it.est], ['Medidas', it.med], ['Obs.', it.obs]].filter(r => r[1]);
     m.on('popupopen', ev => { const sv = ev.popup.getElement().querySelector('.mpopsen svg'); if (!sv) return; try { const b = sv.getBBox(), k = Math.max(b.width, b.height) * 0.04; sv.setAttribute('viewBox', `${b.x - k} ${b.y - k} ${b.width + 2 * k} ${b.height + 2 * k}`); sv.removeAttribute('height'); ev.popup.update(); } catch (e) {} });
@@ -202,6 +206,78 @@ function dibujar(A) {
   const sin = T.filter(i => !tieneGps(i)).length, bs = $('#mSin');
   if (bs) { bs.hidden = !sin; bs.querySelector('span').textContent = `Sin ubicar (${sin}): elegir y tocar el mapa`; }
   $('#mTit').textContent = `Mapa · ${T.length - sin} señales ubicadas${sin ? ` · ${sin} sin ubicación` : ''}`;
+}
+// ---- mover varias señales juntas (por ej. un empalme ubicado con el origen equivocado de la ruta) ----
+let sel = null; const mkPor = new Map();
+const selSen = () => window.APP.todasSenales(A_.proy()).filter(i => sel.ids.has(i.id) && tieneGps(i));
+function empezarSel() {
+  sel = {ids: new Set(), orig: new Map(), llevar: false};
+  ubicar = null; agregar = false; lamUb = null; $('#mLamP').style.display = 'none';
+  mapa.closePopup(); dibujar(A_); panelSel();
+}
+// se guarda cómo estaba cada señal antes de tocarla, para poder cancelar
+function guardarOrig(list) { for (const e of list) if (!sel.orig.has(e.id)) sel.orig.set(e.id, {e, v: ['lat', 'lon', 'ubic', 'prog', 'kmAuto', 'kmMano', 'kmMapa', 'kmD', 'sinKm'].map(k => [k, e[k]])}); }
+function enSel(m, it) {
+  m.on('click', () => { sel.ids.has(it.id) ? sel.ids.delete(it.id) : sel.ids.add(it.id); dibujar(A_); panelSel(); });
+  let ini = null;
+  m.on('dragstart', () => {
+    if (!sel.ids.has(it.id)) { sel.ids.add(it.id); }
+    ini = {p: m.getLatLng(), otras: selSen().filter(e => e.id !== it.id).map(e => [mkPor.get(e.id), +e.lat, +e.lon])};
+  });
+  m.on('drag', () => { const q = m.getLatLng(), da = q.lat - ini.p.lat, dl = q.lng - ini.p.lng; for (const [mk, a, o] of ini.otras) mk && mk.setLatLng([a + da, o + dl]); });
+  m.on('dragend', () => { const q = m.getLatLng(); moverSel((a, o) => [a + q.lat - ini.p.lat, o + q.lng - ini.p.lng], 0); });
+}
+// aplica a las marcadas una transformación de coordenadas; si una lámina entera se movió, su ubicación guardada la acompaña
+async function moverSel(f, giro) {
+  const L_ = selSen(); if (!L_.length) return;
+  guardarOrig(L_);
+  for (const e of L_) { const [a, o] = f(+e.lat, +e.lon); e.lat = +a.toFixed(7); e.lon = +o.toFixed(7); e.ubic = 'mapa'; }
+  for (const l of (A_.proy().laminas || [])) if (l.ubicLam && l.el.filter(e => e.t === 'sen' && !e.demarcacion).every(e => sel.ids.has(e.id))) { const [a, o] = f(l.ubicLam.c[0], l.ubicLam.c[1]); l.ubicLam = {...l.ubicLam, c: [a, o], rot: (l.ubicLam.rot + giro) % 360}; }
+  await kmTrasMover(L_);
+  A_.save(); A_.renderTabla && A_.renderTabla(); dibujar(A_); panelSel();
+}
+// cada señal movida toma el Km de donde quedó (en un ramal, el del punto de la ruta más cercano)
+async function kmTrasMover(list) {
+  const eje = await A_.ejeProy(), ref = await AP().refModo();
+  for (const e of list) {
+    if (e.cod === 'PK') continue;
+    delete e.sinKm;
+    if (await A_.actualizarKm(e, true)) { delete e.kmMano; delete e.kmMapa; continue; }
+    const r = eje && window.GEO.km(eje, +e.lat, +e.lon); if (r) { e.prog = window.GEO.texto(ref ? window.GEO.aReal(ref, r.km) : r.km); e.kmAuto = true; delete e.kmMano; delete e.kmMapa; }
+  }
+}
+function centroSel() { const L_ = selSen(); return [L_.reduce((s, e) => s + +e.lat, 0) / L_.length, L_.reduce((s, e) => s + +e.lon, 0) / L_.length]; }
+function girarSel(g) {
+  const [la0, lo0] = centroSel(), kx = K_ * Math.cos(la0 * Math.PI / 180), a = g * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a);
+  moverSel((la, lo) => { const x = (lo - lo0) * kx, y = (la - la0) * K_; return [la0 + (x * sa + y * ca) / K_, lo0 + (x * ca - y * sa) / kx]; }, g);
+}
+function llevarSel(ll) { const [a0, o0] = centroSel(); sel.llevar = false; $('#mAviso').style.display = 'none'; moverSel((a, o) => [a + ll.lat - a0, o + ll.lng - o0], 0); }
+function finSel(cancelar) {
+  if (cancelar) for (const {e, v} of sel.orig.values()) for (const [k, x] of v) { if (x === undefined) delete e[k]; else e[k] = x; }
+  const n = sel.orig.size; sel = null; $('#mSelP').style.display = 'none'; $('#mAviso').style.display = 'none';
+  A_.save(); A_.renderTabla && A_.renderTabla(); dibujar(A_);
+  A_.toast(cancelar ? 'Se dejaron las señales como estaban' : n ? `${n} señales movidas: cada una tomó el Km de donde quedó` : 'Listo');
+}
+function panelSel() {
+  const P = $('#mSelP'), n = selSen().length, T = window.APP.todasSenales(A_.proy()).filter(i => i.cod !== 'PK' && tieneGps(i));
+  const ls = (A_.proy().laminas || []).filter(l => l.el.some(e => e.t === 'sen' && !e.demarcacion && tieneGps(e)));
+  P.innerHTML = `<h4>Mover varias señales · ${n} marcada${n === 1 ? '' : 's'}</h4><small>Tocá señales para marcarlas y arrastrá una: se mueven todas. Lejos: "Llevar a…" y tocá el mapa.</small>
+    <div class="lets"><button type="button" data-t>Todas (${T.length})</button>${ls.map(l => `<button type="button" data-l="${esc(l.id)}">${esc(l.nombre)}</button>`).join('')}<button type="button" data-n>Ninguna</button></div>
+    <div class="lets"><button type="button" data-ll${n ? '' : ' disabled'}${sel.llevar ? ' aria-pressed="true"' : ''}>✥ Llevar a…</button><button type="button" data-g="5"${n > 1 ? '' : ' disabled'}>⟲ 5°</button><button type="button" data-g="-5"${n > 1 ? '' : ' disabled'}>⟳ 5°</button><button type="button" data-g="90"${n > 1 ? '' : ' disabled'}>⟲ 90°</button></div>
+    <div class="acc"><button type="button" data-x>Cancelar</button><button type="button" class="ok" data-ok>✓ Listo</button></div>`;
+  P.style.display = '';
+  P.onclick = ev => {
+    const b = ev.target.closest('button'); if (!b || b.disabled) return;
+    if (b.hasAttribute('data-t')) T.forEach(i => sel.ids.add(i.id));
+    else if (b.dataset.l) { const l = ls.find(x => x.id === b.dataset.l); l.el.filter(e => e.t === 'sen' && !e.demarcacion && tieneGps(e)).forEach(e => sel.ids.add(e.id)); }
+    else if (b.hasAttribute('data-n')) sel.ids.clear();
+    else if (b.hasAttribute('data-ll')) { sel.llevar = !sel.llevar; $('#mAviso').textContent = 'Tocá el mapa donde va el centro de las señales marcadas'; $('#mAviso').style.display = sel.llevar ? '' : 'none'; panelSel(); return; }
+    else if (b.dataset.g) { girarSel(+b.dataset.g); return; }
+    else if (b.hasAttribute('data-x')) { finSel(true); return; }
+    else if (b.hasAttribute('data-ok')) { finSel(false); return; }
+    dibujar(A_); panelSel();
+    if (b.hasAttribute('data-t') || b.dataset.l) { const L_ = selSen(); if (L_.length) mapa.fitBounds(window.L.latLngBounds(L_.map(e => [+e.lat, +e.lon])).pad(0.3), {maxZoom: 17}); }
+  };
 }
 // ---- ubicar una lámina entera en el mapa ----
 let lamUb = null;
@@ -408,6 +484,7 @@ window.abrirMapa = async A => {
     mapa.on('dragstart', () => { siguiendo = false; $('#mYo').setAttribute('aria-pressed', 'false'); });
     mapa.on('locationerror', () => A.toast('No se pudo obtener tu ubicación'));
     mapa.on('click', ev => {
+      if (sel) { if (sel.llevar) llevarSel(ev.latlng); return; }
       if (zona) { clicZona(ev.latlng); return; }
       if (lamUb) { lamUb.c = [ev.latlng.lat, ev.latlng.lng]; aplicarLam(); return; }
       if (posteAbierto) { const s = posteAbierto.st; s.lat = +ev.latlng.lat.toFixed(7); s.lon = +ev.latlng.lng.toFixed(7); s.ubic = 'mapa'; if (!s.tocado) s.km = null; posteAbierto.pintar(); return; }
@@ -434,6 +511,7 @@ window.abrirMapa = async A => {
   d.addEventListener('click', ev => { const b = ev.target.closest('[data-ed]'); if (!b) return; const it = A.proy().items.find(i => i.id === b.dataset.ed); if (it) { d.close(); A.cargar(it); return; } const ls = window.APP.todasSenales(A.proy()).find(i => i.id === b.dataset.ed); const l = ls && (A.proy().laminas || []).find(x => x.id === ls._lam); if (l) { d.close(); window.LAM.editar(l); } });
   }
   setTimeout(() => mapa.invalidateSize(), 50);
+  if (sel) { sel = null; $('#mSelP').style.display = 'none'; }
   ubicar = null; agregar = false; $('#mNueva').setAttribute('aria-pressed', 'false'); $('#mAviso').style.display = 'none';
   const ed = A.editando();
   if (ed && !tieneGps(ed)) { ubicar = ed; $('#mAviso').textContent = `Tocá el mapa donde está la señal ${ed.cod} del Km ${ed.prog || 'PK ' + ed.val} para ubicarla.`; $('#mAviso').style.display = ''; }

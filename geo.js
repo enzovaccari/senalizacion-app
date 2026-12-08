@@ -94,6 +94,7 @@ function postePropuesto(eje, la, lo) {
   if (mejor && mejor.d < 600) return {km: Math.round(mejor.k), dist: mejor.d};
   const r = km(eje, la, lo); return r ? {km: Math.round(r.km / 1000), dist: null} : null;
 }
-const texto = m => { const r = Math.round(m); return Math.floor(r / 1000) + '.' + String(r % 1000).padStart(3, '0'); };
+// antes del origen de la ruta (Km negativo): -0.429, no -1.-429
+const texto = m => { const r = Math.round(m), a = Math.abs(r); return (r < 0 ? '-' : '') + Math.floor(a / 1000) + '.' + String(a % 1000).padStart(3, '0'); };
 window.GEO = {cargar, km, punto, texto, numRuta, rutaCerca, referencia, aReal, aDnv, postePropuesto};
 })();

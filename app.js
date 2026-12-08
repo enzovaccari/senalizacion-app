@@ -39,6 +39,7 @@ const sen = cod => catalogo().find(s => s.cod === cod) || {cod, nom: cod, g: 'X'
 // "13.250" -> 13250 m · "13+1040" -> 14040 m · "1+1177" -> 2177 m · "13" -> 13000 m
 function progNum(t) {
   t = String(t || '').trim().replace(/\s/g, '');
+  if (/^-\d/.test(t)) return -progNum(t.slice(1));   // antes del origen de la ruta
   let m;
   if ((m = t.match(/^(\d+)[+kK](\d+)$/))) return +m[1] * 1000 + +m[2];
   if ((m = t.match(/^(\d+)[.,](\d{1,3})$/))) return +m[1] * 1000 + +m[2].padEnd(3, '0');
