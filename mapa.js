@@ -59,7 +59,7 @@ function armar() {
   .mpopsen{display:flex;justify-content:center;margin:2px 0 8px}.mpopsen svg{width:230px;height:auto;max-height:200px;max-width:65vw}
   .dmapa .mAviso{background:#fff3c4;color:#000;padding:8px 14px;font-weight:600}
   .dmapa{position:relative}#mYo[aria-pressed=true]{background:#1a73e8!important;color:#fff}.mYoKm{position:absolute;left:50%;transform:translateX(-50%);top:48px;z-index:1000;background:#1a73e8;color:#fff;font:700 13px system-ui;padding:5px 10px;border-radius:9px;box-shadow:0 2px 8px #0006;pointer-events:none;white-space:nowrap}
-  .mk{background:none;border:0}.dmapa .mGiro{display:flex;align-items:center;gap:8px;margin:4px 0 8px}.dmapa .mGiro input{flex:1;min-width:0;height:32px;accent-color:#0b3d2e}.dmapa .mGiro b{width:44px;text-align:right;font:700 14px system-ui}.dmapa .mGiro button{width:44px;height:44px;border-radius:10px;font-size:20px;flex:none}.mkSel svg{outline:3px solid #ff6d00;outline-offset:2px;border-radius:4px;background:#ff6d0040}.mk svg{filter:drop-shadow(0 1px 2px #0008)}.mk b{position:absolute;left:100%;top:0;font:700 11px system-ui;background:#fff;color:#000;padding:0 3px;border-radius:3px;white-space:nowrap}
+  .mk{background:none;border:0}.dmapa .mGiro{display:flex;align-items:center;gap:8px;margin:4px 0 8px}.dmapa .mGiro input{flex:1;min-width:0;height:32px;accent-color:#0b3d2e}.dmapa .mGiro b{width:44px;text-align:right;font:700 14px system-ui}.dmapa .mGiro button{width:44px;height:44px;border-radius:10px;font-size:20px;flex:none}.mkSel svg{outline:3px solid #ff6d00;outline-offset:2px;border-radius:4px;background:#ff6d0040}.mk svg{filter:drop-shadow(0 1px 2px #0008)}.mLejos .mk b{display:none}.mk b{position:absolute;left:100%;top:2px;font:700 10px system-ui;background:#fff;color:#000;padding:0 3px;border-radius:3px;white-space:nowrap}
   .mpop table{border-collapse:collapse;width:auto}.mkAprox{opacity:.6}.mkAprox b{background:#fff3c4!important}.mpop td,.mpop tr{border:0!important;height:auto!important;padding:1px 8px 1px 0!important;vertical-align:top;background:none!important;font-size:13px}.mpop .row{display:flex;gap:6px;margin-top:8px}.mpop button,.mpop a{border:1px solid #ccc;border-radius:8px;padding:6px 10px;background:#f4f4f4;color:#000;text-decoration:none;font-weight:600}`;
   document.head.appendChild(st);
   d.querySelector('[data-close]').onclick = () => d.close();
@@ -190,7 +190,7 @@ function dibujar(A) {
     const svg = A.svgSen(s, it.val, 34, A.espejo(false, s, it), A.picDe(it), window.APP.layDe(it), rotM);
     const aprox = it.ubic === 'km';   // ubicada por su progresiva (aproximada): se ve más clara hasta que la confirmen
     const marcada = sel && sel.ids.has(it.id);
-    const icon = L.divIcon({className: 'mk' + (aprox ? ' mkAprox' : '') + (marcada ? ' mkSel' : ''), html: svg, /* sin etiqueta: el Km y las medidas están en la ficha */ iconSize: [34, 34], iconAnchor: [17, 17]});
+    const icon = L.divIcon({className: 'mk' + (aprox ? ' mkAprox' : '') + (marcada ? ' mkSel' : ''), html: svg + `<b>${esc(pk ? 'PK ' + it.val : it.prog || '')}</b>`, /* solo el Km; lo demás está en la ficha */ iconSize: [34, 34], iconAnchor: [17, 17]});
     const m = L.marker([+it.lat, +it.lon], {icon, draggable: true, title: `${it.prog || ''} ${it.cod}`}).addTo(capa); mkPor.set(it.id, m);
     if (sel && !pk) { enSel(m, it); return; }
     const pm = A.progNum(it.prog), real = window.__app.modoReal();
@@ -199,6 +199,7 @@ function dibujar(A) {
     m.bindPopup(() => `<div class="mpop"><div class="mpopsen">${A.svgSen(s, it.val, 150, A.espejo(false, s, it), A.picDe(it), window.APP.layDe(it), rotM)}</div><table>${filas.map(([a, b]) => `<tr><td><b>${esc(a)}</b></td><td>${esc(b).replace(/\n/g, '<br>')}</td></tr>`).join('')}</table>
       <div class="row">${pk ? `<button data-poste="${esc(it.id)}">Número y letra</button>` : `<button data-ed="${esc(it.id)}">Editar</button>`}${pk ? '' : `<button data-km="${esc(it.id)}">Cambiar Km</button>`}<a href="https://www.google.com/maps/search/?api=1&query=${(+it.lat).toFixed(6)},${(+it.lon).toFixed(6)}" target="_blank" rel="noopener">Google Maps</a><button data-del="${esc(it.id)}" style="color:#b00020">Borrar</button></div>
       <small style="color:#666">Arrastrá la señal para corregir su ubicación.</small></div>`);
+    if (!pk) { let t0 = 0; m.on('drag', async () => { const ahora = Date.now(); if (ahora - t0 < 150) return; t0 = ahora; const q = m.getLatLng(), r = A.kmDe ? await A.kmDe(q.lat, q.lng) : null, b = m.getElement() && m.getElement().querySelector('b'); if (b) b.textContent = r ? window.GEO.texto(r.km) : 'fuera de la ruta'; }); }
     m.on('dragend', async () => { const q = m.getLatLng(); it.lat = +q.lat.toFixed(7); it.lon = +q.lng.toFixed(7); it.ubic = 'mapa'; A.save();
       if (pk) { window.__app.posteComun(A.proy(), it); A.toast(`Poste ${it.val} movido`); dibujar(A); return; } const antes = it.prog, t = it.cod === 'PK' ? false : await A.actualizarKm(it, true); if (t) { delete it.kmMano; delete it.kmMapa; } A.toast(t ? `Km ${antes || '—'} → ${t}` : 'Ubicación corregida (fuera del eje de la ruta: el Km no cambió)'); dibujar(A); });
   });
@@ -495,6 +496,7 @@ window.abrirMapa = async A => {
     L.control.scale({imperial: false}).addTo(mapa);
     capa = L.layerGroup().addTo(mapa);
     mapa.setView([-32.8, -56], 7);
+    const lejos = () => document.getElementById('mMapa').classList.toggle('mLejos', mapa.getZoom() < 14); mapa.on('zoomend', lejos);
     mapa.on('dragstart', () => { siguiendo = false; $('#mYo').setAttribute('aria-pressed', 'false'); });
     mapa.on('locationerror', () => A.toast('No se pudo obtener tu ubicación'));
     mapa.on('click', ev => {
