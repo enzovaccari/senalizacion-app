@@ -157,7 +157,11 @@ async function ubicarPorKm() {
     const g = await window.LAMAPA.georref(p, l);
     if (!g) {
       // sin señales con Km propio, pero la lámina tiene su lugar en la planilla: se centra en ese Km (después se gira a mano)
-      const sinKm = pend.every(e => e.sinKm || e.kmAuto), kl = A.progNum(l.tras || l.km);
+      const sinKm = pend.every(e => e.sinKm || e.kmAuto);
+      let kl = A.progNum(l.tras || l.km);
+      // lámina antes de la primera fila de la planilla (el proyecto arranca con el empalme): va en el Km de inicio del proyecto
+      const filas = p.items.map(i => A.progNum(i.prog)).filter(k => !isNaN(k)), primera = filas.length ? Math.min(...filas) : NaN, desde = A.progNum(String(p.desde || '').replace(/k/i, '.'));
+      if (!isNaN(desde) && !l.tras && (isNaN(primera) || isNaN(kl) || kl <= primera)) kl = desde;
       if (sinKm && !isNaN(kl)) { const c = window.GEO.punto(eje, ref ? window.GEO.aDnv(ref, kl) : kl, 'A'); if (c) { colocarLam(l, [c.lat, c.lon]); n += pend.length; nl++; } }
       continue;
     }
