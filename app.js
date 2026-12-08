@@ -143,7 +143,7 @@ function renderTabla() {
   $('#cnt').textContent = n + (n === 1 ? ' señal' : ' señales') + ((p.laminas || []).length ? ` · ${p.laminas.length} lámina${p.laminas.length > 1 ? 's' : ''}` : '');
   $('#sub').textContent = [p.fecha, p.equipo].filter(Boolean).join(' · ');
   const tb = $('#tabla tbody');
-  if (!p.items.length) { tb.innerHTML = `<tr><td colspan="6" class="empty"><b>Todavía no hay señales</b>Cargá la primera con el formulario. Se ordenan solas por Km.</td></tr>`; return; }
+  if (!p.items.length && !(p.laminas || []).length) { tb.innerHTML = `<tr><td colspan="6" class="empty"><b>Todavía no hay señales</b>Cargá la primera con el formulario. Se ordenan solas por Km.</td></tr>`; return; }
   const cell = arr => `<div class="cell">${arr.map(({it, mir}) => { const s = sen(it.cod); const m = espejo(mir, s, it);
     return `<span class="sg${F.edit === it.id ? ' ed' : ''}" data-id="${esc(it.id)}" title="${esc(it.cod + ' ' + s.nom)}">${svgSen(s, it.val, 44, m, picDe(it), layDe(it), it.rot)}${it.est ? `<span class="lt" title="${esc(letDesc(it.est))}">${esc(it.est)}</span>` : ''}${it.ley ? `<span class="cap">${esc(it.ley)}</span>` : ''}${it.fotos && it.fotos.length ? '📷' : ''}</span>`; }).join('')}</div>`;
   // láminas en planta intercaladas en su lugar (como van a salir en el PDF)
@@ -839,7 +839,10 @@ function todasSenales(p) {
   const out = p.items.slice();
   for (const l of p.laminas || []) l.el.forEach((e, i) => {
     // sin progresiva propia: arranca en el Km de la lámina (aproximado); al moverla en el mapa toma la suya
-    if (e.t === 'sen' && !e.prog && !e.demarcacion && (l.km || l.tras)) { e.prog = l.km || l.tras; e.kmAuto = true; }
+    // lámina sin ningún Km (ej. solo distancias "A 150 m de punta de cantero"): Km del inicio del proyecto, marcada sinKm;
+    // no se ubica sola por Km: se ubica con "Ubicar una lámina en el mapa"
+    const k0 = l.km || l.tras || (p.desde ? String(p.desde).replace(/k/i, '.') : '');
+    if (e.t === 'sen' && !e.prog && !e.demarcacion && k0) { e.prog = k0; e.kmAuto = true; if (!(l.km || l.tras)) e.sinKm = true; }
     if (e.t === 'sen' && e.prog && !e.demarcacion) { if (!e.id) e.id = l.id + '_' + i + '_' + Math.random().toString(36).slice(2, 6); e._lam = l.id; if (!e.lado) e.lado = 'D'; out.push(e); } });
   return out;
 }

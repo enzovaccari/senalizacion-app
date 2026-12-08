@@ -30,12 +30,13 @@ function armar() {
         <button id="mAjustar"><i>⤢</i>Ver todas las señales</button>
         <button id="mKm"><i>≈</i>Ubicar por Km las que faltan</button>
         <button id="mZona"><i>▭</i>Lámina de una zona (rotonda, empalme)</button>
+        <button id="mLamUb"><i>⊕</i>Ubicar una lámina en el mapa</button>
         <button id="mBajar"><i>⬇</i>Bajar mapa de la ruta</button>
         <button id="mSin" hidden><i>?</i><span></span></button>
       </div>
       <button id="mMas" aria-expanded="false" aria-label="Opciones del mapa">☰</button>
     </div>
-    <div id="mYoKm" class="mYoKm" style="display:none"></div><div id="mPosteP" class="mPoste" style="display:none"></div><div id="mSinP" class="mPoste" style="display:none"></div><div id="mZonaP" class="mPoste" style="display:none"></div>`;
+    <div id="mYoKm" class="mYoKm" style="display:none"></div><div id="mPosteP" class="mPoste" style="display:none"></div><div id="mSinP" class="mPoste" style="display:none"></div><div id="mZonaP" class="mPoste" style="display:none"></div><div id="mLamP" class="mPoste" style="display:none"></div>`;
   document.body.appendChild(d);
   const st = document.createElement('style');
   st.textContent = `.dmapa{width:98vw;max-width:98vw;height:96vh;max-height:96vh;padding:0;overflow:hidden}.dmapa #mMapa{position:absolute;left:0;right:0;top:40px;bottom:0;height:auto}
@@ -72,6 +73,16 @@ function armar() {
   $('#mKm').onclick = () => { menu(false); ubicarPorKm(); };
   // lámina de una zona: se tocan dos esquinas opuestas; las señales de adentro pasan a una lámina en planta
   $('#mZona').onclick = () => { zona = {pts: []}; $('#mAviso').textContent = 'Tocá una esquina de la zona (rotonda, empalme…)'; $('#mAviso').style.display = ''; };
+  // ubicar una lámina entera: se elige la lámina y se toca dónde va el empalme; después se gira y se agranda a gusto
+  $('#mLamUb').onclick = () => {
+    const ls = (A_.proy().laminas || []).filter(l => l.el.some(e => e.t === 'sen' && !e.demarcacion));
+    if (!ls.length) { A_.toast('El proyecto no tiene láminas con señales'); return; }
+    if (ls.length === 1) { empezarLam(ls[0]); return; }
+    const P = $('#mLamP');
+    P.innerHTML = `<h4>¿Qué lámina?</h4><div style="display:flex;flex-direction:column;gap:4px;margin:8px 0">${ls.map(l => `<button type="button" data-l="${esc(l.id)}" style="text-align:left;border:1px solid #ddd;border-radius:10px;background:#fff;padding:10px;min-height:44px">${esc(l.nombre)}${l.km ? ' · Km ' + esc(l.km) : ''}</button>`).join('')}</div><div class="acc"><button type="button" data-x>Cancelar</button></div>`;
+    P.style.display = '';
+    P.onclick = ev => { if (ev.target.closest('[data-x]')) { P.style.display = 'none'; return; } const b = ev.target.closest('[data-l]'); if (b) empezarLam(ls.find(l => l.id === b.dataset.l)); };
+  };
   // las que quedaron sin ubicar: se elige una y se toca el mapa donde va
   $('#mSin').onclick = () => {
     const P = $('#mSinP'), T = window.APP.todasSenales(A_.proy()).filter(i => !tieneGps(i));
@@ -148,7 +159,7 @@ async function ubicarPorKm() {
     nl++; l.georref = {apoyos: g.apoyos, err: g.err, escala: g.escala};
   }
   if (nl) A.toast(`${nl} lámina${nl > 1 ? 's' : ''} ubicada${nl > 1 ? 's' : ''} en el mapa con sus señales de referencia`);
-  window.APP.todasSenales(A.proy()).filter(i => !tieneGps(i)).forEach(it => {
+  window.APP.todasSenales(A.proy()).filter(i => !tieneGps(i) && !i.sinKm).forEach(it => {
     // si hay varias en el mismo Km y lado, se separan 6 m para que se vean todas
     const m0 = it.cod === 'PK' ? +it.val * 1000 : A.progNum(it.prog), clave = m0 + '|' + it.lado, rep = (vistos.get(clave) || 0); vistos.set(clave, rep + 1);
     const m = m0 + rep * 6, q = window.GEO.punto(eje, ref && it.cod !== 'PK' ? window.GEO.aDnv(ref, m) : m, it.cod === 'PK' ? 'A' : it.lado);
@@ -181,6 +192,69 @@ function dibujar(A) {
   const sin = T.filter(i => !tieneGps(i)).length, bs = $('#mSin');
   if (bs) { bs.hidden = !sin; bs.querySelector('span').textContent = `Sin ubicar (${sin}): elegir y tocar el mapa`; }
   $('#mTit').textContent = `Mapa · ${T.length - sin} señales ubicadas${sin ? ` · ${sin} sin ubicación` : ''}`;
+}
+// ---- ubicar una lámina entera en el mapa ----
+let lamUb = null;
+const K_ = 111320;
+// escala de la lámina (metros por mm de hoja) sacada de notas como "A 150 m de punta de cantero" junto a las señales
+function escalaNotas(l) {
+  const sens = l.el.filter(e => e.t === 'sen'), notas = [];
+  for (const t of l.el.filter(e => e.t === 'txt')) {
+    const m = /A\s*(\d+(?:[.,]\d+)?)\s*m\b/i.exec(t.txt || ''); if (!m) continue;
+    let mejor = null; for (const e of sens) { const d = Math.hypot(e.x - t.x, e.y - t.y); if (!mejor || d < mejor.d) mejor = {e, d}; }
+    if (mejor && mejor.d < 20) notas.push({m: parseFloat(m[1].replace(',', '.')), x: mejor.e.x, y: mejor.e.y});
+  }
+  const rs = [];
+  for (let i = 0; i < notas.length; i++) for (let j = i + 1; j < notas.length; j++) {
+    const a = notas[i], b = notas[j], dm = Math.abs(a.m - b.m), ds = Math.hypot(a.x - b.x, a.y - b.y);
+    if (dm >= 40 && ds > 2 && ds < 60) rs.push(dm / ds);
+  }
+  if (!rs.length) return null;
+  rs.sort((u, v) => u - v); const r = rs[Math.floor(rs.length / 2)];
+  return r > 0.3 && r < 40 ? r : null;
+}
+function empezarLam(l) {
+  $('#mLamP').style.display = 'none';
+  const sens = l.el.filter(e => e.t === 'sen' && !e.demarcacion);
+  const cx = sens.reduce((a, e) => a + e.x, 0) / sens.length, cy = sens.reduce((a, e) => a + e.y, 0) / sens.length;
+  const ext = Math.max(...sens.map(e => Math.hypot(e.x - cx, e.y - cy)), 10);
+  const sn = escalaNotas(l);
+  lamUb = {l, sens, cx, cy, s: sn || 300 / ext, deNotas: !!sn, rot: 0, c: null};
+  $('#mAviso').textContent = `Tocá en el mapa dónde va el centro de "${l.nombre}" (el empalme)`; $('#mAviso').style.display = '';
+}
+function aplicarLam() {
+  const u = lamUb; if (!u || !u.c) return;
+  $('#mAviso').style.display = 'none';
+  const [la0, lo0] = u.c, kx = K_ * Math.cos(la0 * Math.PI / 180), a = u.rot * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a);
+  for (const e of u.sens) {
+    const x = (e.x - u.cx) * u.s, y = -(e.y - u.cy) * u.s;   // metros: este, norte (antes de girar)
+    const E = x * ca - y * sa, N = x * sa + y * ca;
+    e.lat = +(la0 + N / K_).toFixed(7); e.lon = +(lo0 + E / kx).toFixed(7); e.ubic = 'km';
+  }
+  dibujar(A_);
+  const P = $('#mLamP');
+  P.innerHTML = `<h4>Ubicar "${esc(u.l.nombre)}"</h4><small>Tocá el mapa para moverla. Girala y ajustá el tamaño hasta que coincida con el empalme; después acomodá cada señal arrastrándola.${u.deNotas ? '<br>Tamaño sacado de las distancias escritas en la lámina.' : ''}</small>
+    <div class="lets"><button type="button" data-r="-15">⟲ 15°</button><button type="button" data-r="15">⟳ 15°</button><button type="button" data-r="90">↻ 90°</button><button type="button" data-s="0.8">− chica</button><button type="button" data-s="1.25">＋ grande</button></div>
+    <div class="acc"><button type="button" data-x>Cancelar</button><button type="button" class="ok" data-g>✓ Listo</button></div>`;
+  P.style.display = '';
+  P.onclick = async ev => {
+    const b = ev.target.closest('button'); if (!b) return;
+    if (b.dataset.r) { u.rot = (u.rot + +b.dataset.r) % 360; aplicarLam(); }
+    else if (b.dataset.s) { u.s *= +b.dataset.s; aplicarLam(); }
+    else if (b.hasAttribute('data-x')) { u.sens.forEach(e => { delete e.lat; delete e.lon; delete e.ubic; }); lamUb = null; P.style.display = 'none'; dibujar(A_); }
+    else if (b.hasAttribute('data-g')) {
+      // cada señal toma el Km de donde quedó (las que tenían Km escrito lo conservan)
+      const eje = await A_.ejeProy(), ref = await AP().refModo();
+      for (const e of u.sens) if (e.sinKm || e.kmAuto) {
+        delete e.sinKm;
+        if (await A_.actualizarKm(e, true)) continue;
+        // lejos de la ruta (en un ramal): el Km del punto de la ruta más cercano
+        const r = eje && window.GEO.km(eje, +e.lat, +e.lon); if (r) { e.prog = window.GEO.texto(ref ? window.GEO.aReal(ref, r.km) : r.km); e.kmAuto = true; }
+      }
+      lamUb = null; P.style.display = 'none'; A_.save(); A_.renderTabla && A_.renderTabla(); dibujar(A_);
+      A_.toast('Lámina ubicada: arrastrá las señales que haga falta acomodar');
+    }
+  };
 }
 // ---- lámina de una zona ----
 let zona = null;
@@ -320,6 +394,7 @@ window.abrirMapa = async A => {
     mapa.on('locationerror', () => A.toast('No se pudo obtener tu ubicación'));
     mapa.on('click', ev => {
       if (zona) { clicZona(ev.latlng); return; }
+      if (lamUb) { lamUb.c = [ev.latlng.lat, ev.latlng.lng]; aplicarLam(); return; }
       if (posteAbierto) { const s = posteAbierto.st; s.lat = +ev.latlng.lat.toFixed(7); s.lon = +ev.latlng.lng.toFixed(7); s.ubic = 'mapa'; if (!s.tocado) s.km = null; posteAbierto.pintar(); return; }
       if (agregar) { agregar = false; $('#mNueva').setAttribute('aria-pressed', 'false'); $('#mAviso').style.display = 'none'; $('#dMapa').close(); A_.nuevaEn(ev.latlng.lat, ev.latlng.lng); return; }
       if (!ubicar) return;
