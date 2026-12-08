@@ -323,7 +323,7 @@ function datosLam(l) {
 function ponerLam(u) {
   const [la0, lo0] = u.c, kx = K_ * Math.cos(la0 * Math.PI / 180), a = u.rot * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a);
   for (const e of u.sens) { const x = (e.x - u.cx) * u.s, y = -(e.y - u.cy) * u.s, E = x * ca - y * sa, N = x * sa + y * ca; e.lat = +(la0 + N / K_).toFixed(7); e.lon = +(lo0 + E / kx).toFixed(7); e.ubic = 'km'; }
-  u.l.ubicLam = {c: u.c, s: u.s, rot: u.rot};   // se recuerda para seguir ajustándola
+  u.l.ubicLam = {c: u.c, s: u.s, rot: u.rot, cx: u.cx, cy: u.cy};   // se recuerda para seguir ajustándola
 }
 function colocarLam(l, c) { const u = datosLam(l); u.c = c; ponerLam(u); }
 function empezarLam(l) {
@@ -365,6 +365,25 @@ function aplicarLam() {
 // ---- lámina de una zona ----
 let zona = null;
 function finZona() { if (zona && zona.capa) zona.capa.remove(); zona = null; $('#mZonaP').style.display = 'none'; $('#mAviso').style.display = 'none'; }
+// señales de la zona que se suman a una lámina existente (por ej. la importada del empalme), en el lugar de la hoja
+// que corresponde a donde están en el mapa (ajuste con las señales de la lámina ya ubicadas)
+function sumarALamina(l, mover) {
+  const sens = l.el.filter(e => e.t === 'sen' && !e.demarcacion && tieneGps(e)); if (sens.length < 2) return 0;
+  const la0 = sens.reduce((s, e) => s + +e.lat, 0) / sens.length, lo0 = sens.reduce((s, e) => s + +e.lon, 0) / sens.length, kx = K_ * Math.cos(la0 * Math.PI / 180);
+  const T = window.LAMAPA.semejanza(sens.map(e => [e.x, -e.y]), sens.map(e => [(+e.lon - lo0) * kx, (+e.lat - la0) * K_])); if (!T) return 0;
+  if (l.ubicLam && l.ubicLam.cx == null) { const d = datosLam(l); l.ubicLam.cx = d.cx; l.ubicLam.cy = d.cy; }
+  const m2 = T.ar * T.ar + T.ai * T.ai, tams = sens.map(e => +e.tam || 11).sort((a, b) => a - b), tam = tams[Math.floor(tams.length / 2)];
+  const p = A_.proy(); let n = 0;
+  for (const {it, de} of mover) {
+    const dx = (+it.lon - lo0) * kx - T.br, dy = (+it.lat - la0) * K_ - T.bi, x = (dx * T.ar + dy * T.ai) / m2, y = -(dy * T.ar - dx * T.ai) / m2;
+    if (de) { de.el = de.el.filter(e => e !== it); l.el.push({...it, x: +x.toFixed(2), y: +y.toFixed(2), tam: it.tam || tam}); }
+    else { p.items = p.items.filter(i => i !== it); l.el.push({t: 'sen', x: +x.toFixed(2), y: +y.toFixed(2), tam, cod: it.cod, val: it.val || '', pic: it.pic || null, lay: it.lay, rot: it.rot || 0, esp: !!it.esp, est: it.est || '', ley: it.ley || '', med: it.med || '', obs: it.obs || '', fotos: it.fotos || [], prog: it.prog || '', lado: it.lado || 'D', lat: +it.lat, lon: +it.lon, ubic: it.ubic, kmAuto: !!it.kmAuto, id: it.id}); }
+    n++;
+  }
+  // láminas armadas desde el mapa que quedaron sin señales: se borran
+  p.laminas = p.laminas.filter(x => x === l || !x.zona || x.el.some(e => e.t === 'sen'));
+  return n;
+}
 function clicZona(ll) {
   const L = window.L;
   zona.pts.push([ll.lat, ll.lng]);
@@ -372,8 +391,30 @@ function clicZona(ll) {
   const [[a1, o1], [a2, o2]] = zona.pts, b = {s: Math.min(a1, a2), n: Math.max(a1, a2), w: Math.min(o1, o2), e: Math.max(o1, o2)};
   zona.capa.remove(); zona.capa = L.rectangle([[b.s, b.w], [b.n, b.e]], {color: '#d32', weight: 2, dashArray: '6 4', fillOpacity: 0.08}).addTo(mapa); zona.b = b;
   $('#mAviso').style.display = 'none';
-  const p = A_.proy(), n = p.items.filter(i => i.cod !== 'PK' && tieneGps(i) && +i.lat >= b.s && +i.lat <= b.n && +i.lon >= b.w && +i.lon <= b.e).length;
+  panelZona(b, false);
+}
+function panelZona(b, nueva) {
+  const p = A_.proy(), adentro = e => tieneGps(e) && +e.lat >= b.s && +e.lat <= b.n && +e.lon >= b.w && +e.lon <= b.e, n = p.items.filter(i => i.cod !== 'PK' && adentro(i)).length;
+  // láminas que ya tienen señales en esta zona (la importada del empalme, o una armada antes desde el mapa)
+  const sensDe = l => l.el.filter(e => e.t === 'sen' && !e.demarcacion && adentro(e));
+  const ls = (p.laminas || []).filter(l => sensDe(l).length >= 2).sort((x, y) => (!!x.zona - !!y.zona) || sensDe(y).length - sensDe(x).length);
   const P = $('#mZonaP');
+  if (ls.length && !nueva) {
+    const sueltas = l => [...p.items.filter(i => i.cod !== 'PK' && adentro(i)).map(it => ({it})), ...p.laminas.filter(x => x !== l).flatMap(x => sensDe(x).map(it => ({it, de: x})))];
+    P.innerHTML = `<h4>Esta zona ya tiene lámina</h4><small>Las señales que agregaste acá (y las de otra lámina en la misma zona) se suman a la lámina existente, en el lugar que ocupan en el mapa.</small>
+      <div style="display:flex;flex-direction:column;gap:6px;margin:8px 0">${ls.map(l => { const k = sueltas(l).length; return `<button type="button" data-sumar="${esc(l.id)}"${k ? '' : ' disabled'} style="text-align:left;border:1px solid #ddd;border-radius:10px;background:#fff;padding:10px;min-height:44px"><b>Agregar a "${esc(l.nombre)}"</b><br><small>${k ? k + ' señal' + (k === 1 ? '' : 'es') + ' para agregar' : 'no hay señales sueltas para agregar'}</small></button>`; }).join('')}</div>
+      <div class="acc"><button type="button" data-x>Cancelar</button>${n ? '<button type="button" data-nueva>Lámina nueva aparte</button>' : ''}</div>`;
+    P.style.display = '';
+    P.onclick = ev => {
+      if (ev.target.closest('[data-x]')) { finZona(); return; }
+      if (ev.target.closest('[data-nueva]')) { panelZona(b, true); return; }
+      const bt = ev.target.closest('[data-sumar]'); if (!bt || bt.disabled) return;
+      const l = ls.find(x => x.id === bt.dataset.sumar), k = sumarALamina(l, sueltas(l));
+      A_.save(); A_.renderTabla && A_.renderTabla(); finZona(); dibujar(A_);
+      A_.toast(k ? `${k} señal${k === 1 ? '' : 'es'} agregada${k === 1 ? '' : 's'} a "${l.nombre}"` : 'No se pudo: la lámina necesita al menos dos señales ubicadas en el mapa');
+    };
+    return;
+  }
   P.innerHTML = `<h4>Lámina de esta zona</h4><small>${n} señal${n === 1 ? '' : 'es'} adentro. Pasan de las filas de la planilla a una lámina en planta, dibujadas donde están en el mapa, con los bordes de las calzadas.${navigator.onLine ? '' : '<br>Sin internet: las calzadas salen del trazado guardado con "Bajar mapa"; si no hay, solo el eje de la ruta.'}</small>
     <div class="acc"><button type="button" data-x>Cancelar</button><button type="button" class="ok" data-g${n ? '' : ' disabled'}>Crear lámina</button></div>`;
   P.style.display = '';

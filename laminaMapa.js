@@ -315,5 +315,5 @@ async function georref(p, lam) {
   const aGeo = (x, y) => { const w = aplicar(T, [x, -y]); return [+(la0 + w[1] / K).toFixed(7), +(lo0 + w[0] / kx).toFixed(7)]; };
   return {aGeo, apoyos: mejor.inl.length, de: ap.length, err: Math.round(err), escala: Math.round(1000 * T.esc)};
 }
-window.LAMAPA = {crear, bajarTramo, trazado, georref};
+window.LAMAPA = {crear, bajarTramo, trazado, georref, semejanza};
 })();
