@@ -31,6 +31,12 @@ const DNV = window.CATALOGO_DNV || [], codDNV = new Set(DNV.map(s => s.cod));
 const BASE = CATALOGO_BASE.map(([cod, nom, g, forma, gli]) => ({cod, nom, g, forma, gli})).filter(s => !codDNV.has(s.cod) && !(DNV.length && (s.g === 'R' || s.g === 'P')));
 // informativas: se diseñan en el editor (informativas.js); las informativas viejas del catálogo base quedan solo para proyectos anteriores
 const INF_SEN = {cod: 'INF', nom: 'Señal informativa (diseñar)', g: 'I', med: ''};
+// pantalla diseñada: se nombra según su tipo (el color de fondo), no como "informativa" si es reglamentaria o preventiva
+const tipoPantalla = dis => { const c = dis && dis.fondo && dis.fondo.color; return c === 'reglamentaria' ? 'Pantalla reglamentaria' : c === 'amarillo' ? 'Pantalla preventiva' : 'Pantalla informativa'; };
+const nomSen = it => it.cod === 'INF' ? tipoPantalla(it.lay && it.lay.dis) + ' (diseño propio)' : sen(it.cod).nom;
+// reglamentaria o preventiva diseñada: sin código inventado, solo su nombre
+const codSen = it => it.cod === 'INF' && tipoPantalla(it.lay && it.lay.dis) !== 'Pantalla informativa' ? '' : it.cod;
+const nombreCompleto = it => [codSen(it), nomSen(it)].filter(Boolean).join(' — ');
 const catalogo = () => [...DNV, INF_SEN, ...BASE, ...DB.custom.map(c => ({...c, g: 'X'}))];
 const catalogoLista = () => catalogo().filter(s => !(window.INF && s.g === 'I' && s.cod !== 'INF'));
 const sen = cod => catalogo().find(s => s.cod === cod) || {cod, nom: cod, g: 'X', forma: 'rect', gli: cod};
@@ -146,7 +152,7 @@ function renderTabla() {
   const tb = $('#tabla tbody');
   if (!p.items.length && !(p.laminas || []).length) { tb.innerHTML = `<tr><td colspan="6" class="empty"><b>Todavía no hay señales</b>Cargá la primera con el formulario. Se ordenan solas por Km.</td></tr>`; return; }
   const cell = arr => `<div class="cell">${arr.map(({it, mir}) => { const s = sen(it.cod); const m = espejo(mir, s, it);
-    return `<span class="sg${F.edit === it.id ? ' ed' : ''}" data-id="${esc(it.id)}" title="${esc(it.cod + ' ' + s.nom)}">${svgSen(s, it.val, 44, m, picDe(it), layDe(it), it.rot)}${it.est ? `<span class="lt" title="${esc(letDesc(it.est))}">${esc(it.est)}</span>` : ''}${it.ley ? `<span class="cap">${esc(it.ley)}</span>` : ''}${it.fotos && it.fotos.length ? '📷' : ''}</span>`; }).join('')}</div>`;
+    return `<span class="sg${F.edit === it.id ? ' ed' : ''}" data-id="${esc(it.id)}" title="${esc(nombreCompleto(it))}">${svgSen(s, it.val, 44, m, picDe(it), layDe(it), it.rot)}${it.est ? `<span class="lt" title="${esc(letDesc(it.est))}">${esc(it.est)}</span>` : ''}${it.ley ? `<span class="cap">${esc(it.ley)}</span>` : ''}${it.fotos && it.fotos.length ? '📷' : ''}</span>`; }).join('')}</div>`;
   // láminas en planta intercaladas en su lugar (como van a salir en el PDF)
   const L = window.LAM ? (p.laminas || []).slice().sort((x, y) => window.LAM.orden(x) - window.LAM.orden(y)) : []; let li = 0;
   // la lámina se desglosa en la planilla: una fila por Km con sus señales (en el PDF y el CAD sale como lámina en planta)
@@ -154,7 +160,7 @@ function renderTabla() {
     const ss = l.el.filter(e => e.t === 'sen' && !e.demarcacion), grupos = new Map();   // la demarcación sobre el pavimento no va en la planilla
     ss.forEach(e => { const k = e.prog ? (e.kmAuto && !e.lat ? '≈ ' : '') + e.prog : '—'; if (!grupos.has(k)) grupos.set(k, {prog: k, LI: [], I: [], D: [], LD: [], obs: []}); const g = grupos.get(k), ld = e.lado || 'D'; (g[ld] || g.D).push({it: e, mir: ld === 'D' || ld === 'LD'}); if (e.med) g.obs.push(e.med); if (e.ley) g.obs.push(e.ley.replace(/\n/g, ' ')); });
     const gs = [...grupos.values()].sort((x, y) => (progNum(x.prog.replace('≈ ', '')) || 1e12) - (progNum(y.prog.replace('≈ ', '')) || 1e12));
-    const celda = arr => `<div class="cell">${arr.map(({it, mir}) => { const s = sen(it.cod); return `<span class="sg" data-lam="${esc(l.id)}" title="${esc(it.cod + ' ' + s.nom)}">${svgSen(s, it.val, 44, espejo(mir, s, it), picDe(it), layDe(it), it.rot)}${it.est ? `<span class="lt">${esc(it.est)}</span>` : ''}</span>`; }).join('')}</div>`;
+    const celda = arr => `<div class="cell">${arr.map(({it, mir}) => { const s = sen(it.cod); return `<span class="sg" data-lam="${esc(l.id)}" title="${esc(nombreCompleto(it))}">${svgSen(s, it.val, 44, espejo(mir, s, it), picDe(it), layDe(it), it.rot)}${it.est ? `<span class="lt">${esc(it.est)}</span>` : ''}</span>`; }).join('')}</div>`;
     return `<tr class="lamrow"><td colspan="6"><button class="lamb" data-lam="${esc(l.id)}"><span class="lamth" style="font-size:34px;text-align:center">📐</span><span><b>📐 Lámina en planta: ${esc(l.nombre)}</b><small>${ss.length} señales · en el PDF y el CAD va como lámina · tocá para verla y editarla</small></span></button></td></tr>`
       + gs.map(g => `<tr class="lamsen"><td class="km">${esc(g.prog)}</td><td class="c">${celda(g.LI)}</td><td class="izq">${celda(g.I)}</td><td>${celda(g.D)}</td><td class="c">${celda(g.LD)}</td><td class="meta">${esc(g.obs.join(' · '))}</td></tr>`).join('');
   };
@@ -171,7 +177,7 @@ function renderSel() {
   const puede = puedeEspejar(s, F.pic); if (!puede) F.esp = false;
   $('#btnEsp').style.display = puede ? '' : 'none';
   $('#btnEsp').textContent = s.pl ? '⇋ Espejar pictograma' : '⇋ Espejar';
-  b.innerHTML = svgSen(s, $('#inVal').value, 60, F.esp && !s.pl, picDe({cod: s.cod, pic: F.pic, esp: F.esp}), F.est === 'R' ? {...(s.cod === 'INF' && F.dis ? {dis: F.dis} : {}), gris: true} : s.cod === 'INF' && F.dis ? {dis: F.dis} : null, F.rot) + `<span><b>${esc(s.cod)}</b>${esc(s.nom)}${s.med ? `<small style="display:block;color:var(--mute)">${esc(s.med)}</small>` : ''}</span>`;
+  b.innerHTML = svgSen(s, $('#inVal').value, 60, F.esp && !s.pl, picDe({cod: s.cod, pic: F.pic, esp: F.esp}), F.est === 'R' ? {...(s.cod === 'INF' && F.dis ? {dis: F.dis} : {}), gris: true} : s.cod === 'INF' && F.dis ? {dis: F.dis} : null, F.rot) + `<span><b>${esc(codSen({cod: s.cod, lay: {dis: F.dis}}))}</b>${esc(s.cod === 'INF' ? nomSen({cod: 'INF', lay: {dis: F.dis}}) : s.nom)}${s.med ? `<small style="display:block;color:var(--mute)">${esc(s.med)}</small>` : ''}</span>`;
   $('#lblVal').textContent = s.cod === 'PK' ? 'Número de PK' : s.cod === 'VEL' ? 'Cantidad (va en el texto)' : s.cod === 'P-AM' ? 'Altura (ej. 4.20 m)' : s.var === 'num' ? 'Número / valor en la señal' : s.pl ? 'Texto en la señal (una o varias líneas)' : 'Valor en la señal';
   $('#picRow').style.display = s.pl ? '' : 'none';
   $('#infRow').style.display = s.cod === 'PK' ? 'none' : '';
@@ -821,7 +827,7 @@ $('#xDxf').onclick = () => window.exportarDXF();
 $('#xCsv').onclick = async () => {
   const p = proy(), q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
   const rows = [['Km', 'Metros desde origen', 'Lado', 'Código', 'Señal', 'Valor', 'Pictograma', 'Texto/leyenda', 'Letra', 'Qué hacer', 'Medidas', 'Observaciones', 'Latitud', 'Longitud', 'Fotos']];
-  [...p.items].sort((a, b) => itemNum(a) - itemNum(b)).forEach(i => rows.push([i.cod === 'PK' ? 'PK ' + i.val : i.prog, i.cod === 'PK' ? '' : progNum(i.prog), i.cod === 'PK' ? '' : LADOS[i.lado], i.cod, sen(i.cod).nom, i.val, i.pic || '', i.ley, i.est, letDesc(i.est), i.med, i.obs, i.lat ?? '', i.lon ?? '', (i.fotos || []).length]));
+  [...p.items].sort((a, b) => itemNum(a) - itemNum(b)).forEach(i => rows.push([i.cod === 'PK' ? 'PK ' + i.val : i.prog, i.cod === 'PK' ? '' : progNum(i.prog), i.cod === 'PK' ? '' : LADOS[i.lado], codSen(i), nomSen(i), i.val, i.pic || '', i.ley, i.est, letDesc(i.est), i.med, i.obs, i.lat ?? '', i.lon ?? '', (i.fotos || []).length]));
   await entregar(new Blob(['\ufeff' + rows.map(r => r.map(q).join(';')).join('\r\n')], {type: 'text/csv'}), nomArch(p, 'csv'));
 };
 /* ---------- mapa: KMZ para Google Earth / My Maps ---------- */
@@ -908,7 +914,7 @@ $('#xKmz').onclick = async () => {
   }
   const marca = it => {
     const s = sen(it.cod), tit = rotuloMapa(it);   // igual que en el mapa de la app
-    const filas = [['Km', it.prog], ['Lado', LADOS[it.lado]], ['Señal', it.cod + ' — ' + s.nom], ['Valor', it.cod === 'INF' ? '' : it.val], ['Texto al costado', it.ley], ['Qué hacer', it.est ? it.est + ' — ' + letDesc(it.est) : ''], ['Medidas', it.med], ['Observaciones', it.obs]].filter(r => r[1]);
+    const filas = [['Km', it.prog], ['Lado', LADOS[it.lado]], ['Señal', nombreCompleto(it)], ['Valor', it.cod === 'INF' ? '' : it.val], ['Texto al costado', it.ley], ['Qué hacer', it.est ? it.est + ' — ' + letDesc(it.est) : ''], ['Medidas', it.med], ['Observaciones', it.obs]].filter(r => r[1]);
     return `<Placemark><name>${xml(tit)}</name><description><![CDATA[<table>${filas.map(([a, b]) => `<tr><td><b>${xml(a)}</b></td><td>${xml(b).replace(/\n/g, '<br>')}</td></tr>`).join('')}</table>]]></description><styleUrl>#${it._est}</styleUrl><Point><coordinates>${(+it.lon).toFixed(7)},${(+it.lat).toFixed(7)},0</coordinates></Point></Placemark>`;
   };
   const orden = [...con].sort((a, b) => itemNum(a) - itemNum(b));
@@ -1046,5 +1052,5 @@ function celdaSuelta(it, S) {
   const k = S / Math.max(b.w, b.h), vw = b.w * k, vh = b.h * k, vx = -vw / 2, vy = -vh / 2;
   return {s, it, m, rot, k, cx: vx - b.x0 * k, cy: vy - b.y0 * k, vx, vy, vw, vh, cap: null, pic};
 }
-window.APP = {layDe, todasSenales, catalogoLista, leerNombre, nombreDNV, kmDe, proy, paginar, layoutCelda, cajaRotulo, G, HEADS, nomArch, entregar, celdaSuelta, rotuloMapa, sen, LADOS, toast};
+window.APP = {nombreCompleto, layDe, todasSenales, catalogoLista, leerNombre, nombreDNV, kmDe, proy, paginar, layoutCelda, cajaRotulo, G, HEADS, nomArch, entregar, celdaSuelta, rotuloMapa, sen, LADOS, toast};
 }
