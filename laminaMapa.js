@@ -235,7 +235,54 @@ function esquema(p, lam, eje, ref, sens) {
     let lat = (x - x0) * der * esc; lat = Math.sign(lat || 1) * Math.min(150, Math.max(6, Math.abs(lat)));   // al costado, nunca sobre el eje
     return [+(a.lat + (-ex / L) * lat / K).toFixed(7), +(a.lon + (ey / L) * lat / kx).toFixed(7)];
   };
-  return {aGeo, apoyos: n, de: n, err: null, escala: Math.round(1000 * esc), esquema: true};
+  const rot = rotondaEsquema(sens, eje, ref, kmDe, b, x0);
+  return {aGeo: rot ? (x, y, e) => rot(e) || aGeo(x, y, e) : aGeo, apoyos: n, de: n, err: null, escala: Math.round(1000 * esc), esquema: true, rotonda: !!rot};
+}
+// Rotonda en una lámina esquemática (3 o más CEDA EL PASO alrededor): cada señal va a la distancia de costumbre
+// medida desde la rotonda, en su acceso (pedido del usuario, 8/12):
+//   pantalla 2.40 x 2.40 a 250 m · velocidad 60 a 200 m · rotonda (P-12) y no adelantar (R-7) a 150 m · velocidad 30 a 100 m
+//   · ceda el paso en la entrada. Las señales de la ruta principal con Km escrito conservan su Km.
+const R_ROT = 25;   // radio aproximado de una rotonda real (m)
+function distanciaTipo(e) {
+  const d = e.lay && e.lay.dis && e.lay.dis.fondo, med = String(e.med || '').replace(/,/g, '.');
+  if (e.cod === 'INF' && (/2\.4\d*\s*x\s*2\.4/.test(med) || (d && d.w >= 2.3 && d.h >= 2.3))) return 250;
+  if (e.cod === 'R-19' && String(e.val).trim() === '60') return 200;
+  if (e.cod === 'P-12' || e.cod === 'R-7') return 150;
+  if (e.cod === 'R-19' && String(e.val).trim() === '30') return 100;
+  if (e.cod === 'R-2') return 0;
+  return null;
+}
+function rotondaEsquema(sens, eje, ref, kmDe, b, x0) {
+  const GEO = window.GEO, pn = window.__app.progNum, ceda = sens.filter(e => e.cod === 'R-2');
+  if (ceda.length < 3) return null;
+  const cx = ceda.reduce((a, e) => a + e.x, 0) / ceda.length, cy = ceda.reduce((a, e) => a + e.y, 0) / ceda.length;
+  const Rs = ceda.reduce((a, e) => a + Math.hypot(e.x - cx, e.y - cy), 0) / ceda.length || 20;
+  const kc = kmDe(cy), sube = b < 0;   // sube: el Km crece hacia arriba de la hoja
+  const kd = m => ref ? GEO.aDnv(ref, m) : m;
+  const C = GEO.punto(eje, kd(kc), 'A'), C2 = GEO.punto(eje, kd(kc) + 5, 'A'); if (!C || !C2) return null;
+  const kx = K * Math.cos(C.lat * Math.PI / 180);
+  let te = (C2.lon - C.lon) * kx, tn = (C2.lat - C.lat) * K; const L = Math.hypot(te, tn) || 1; te /= L; tn /= L;
+  // hoja -> mapa: "arriba" de la hoja = hacia donde crece el Km (o al revés); "derecha" = derecha de ese sentido
+  const U = sube ? [te, tn] : [-te, -tn], Rv = [U[1], -U[0]];
+  const aMapa = (sx, sy) => [-sy * U[0] + sx * Rv[0], -sy * U[1] + sx * Rv[1]];   // (sx, sy) en metros de hoja (y hacia abajo)
+  const enM = ([e_, n_]) => [+(C.lat + n_ / K).toFixed(7), +(C.lon + e_ / kx).toFixed(7)];
+  return e => {
+    if (!e) return null;
+    const vx = e.x - cx, vy = e.y - cy, dist = Math.hypot(vx, vy), d = distanciaTipo(e), tieneKm = !e.kmAuto && !isNaN(pn(e.prog));
+    const principal = Math.abs(vy) >= Math.abs(vx) * 1.2 && dist > Rs * 1.4;   // en la ruta principal, arriba o abajo de la rotonda
+    if (principal) {
+      if (tieneKm && e.cod !== 'R-2') return null;   // su Km escrito manda (se ubica como el resto de la lámina)
+      if (d == null) return null;
+      const lado = Math.sign(e.x - x0) || 1, m0 = kc + (vy < 0 === sube ? 1 : -1) * (R_ROT + d);
+      const q = GEO.punto(eje, kd(m0), lado > 0 === sube ? 'D' : 'I'); return q ? [q.lat, q.lon] : null;
+    }
+    // en la rotonda o en un ramal: sobre la dirección del acceso, a su distancia, a la derecha de quien llega
+    if (dist < Rs * 0.6) { const w = aMapa(vx / Rs * R_ROT * 0.5, vy / Rs * R_ROT * 0.5); return enM(w); }   // isla central
+    const ux = vx / dist, uy = vy / dist, r = R_ROT + (d != null ? d + (d ? 0 : 8) : Math.min(300, Math.max(15, (dist - Rs) / Rs * R_ROT * 2)));
+    const der = [-uy, ux];   // a la derecha de quien viene hacia la rotonda (en la hoja)
+    const off = d === 0 ? 4 : 7, w = aMapa(ux * r + der[0] * off, uy * r + der[1] * off);
+    return enM(w);
+  };
 }
 const aplicar = (T, [x, y]) => [T.ar * x - T.ai * y + T.br, T.ar * y + T.ai * x + T.bi];
 async function georref(p, lam) {
