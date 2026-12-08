@@ -134,6 +134,17 @@ dialog::backdrop{background:#0008}
 .toast.on{opacity:1}
 @media(prefers-reduced-motion:reduce){.toast{transition:none}}
 @media(max-width:600px){header h1 span{display:none}.nud{grid-template-columns:repeat(3,1fr)}}
+.seg{display:inline-flex;align-items:center;gap:4px;margin-left:auto;background:#eef2ef;border-radius:10px;padding:3px;font-size:13px}
+.seg span{padding:0 6px;color:#555}.seg button{min-height:34px;padding:4px 10px;border-radius:8px;border:0;background:transparent;font-weight:600;color:#234}
+.seg button[aria-pressed="true"]{background:#0b3d2e;color:#fff}
+.mPoste{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);z-index:1000;background:#fff;border-radius:16px;box-shadow:0 6px 24px #0004;padding:14px 16px;width:min(420px,94%);font-size:15px}
+.mPoste h4{margin:0 0 6px;font-size:16px}.mPoste .num{display:flex;align-items:center;gap:10px;justify-content:center;margin:8px 0}
+.mPoste .num b{font-size:40px;min-width:110px;text-align:center}.mPoste .num button{width:56px;height:56px;font-size:28px;border-radius:12px}
+.mPoste .lets{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}.mPoste .lets button{flex:1;min-height:44px;border-radius:10px;font-weight:700}
+.mPoste .lets button[aria-pressed="true"]{background:#0b3d2e;color:#fff}.mPoste .acc{display:flex;gap:8px;margin-top:8px}.mPoste .acc button{flex:1;min-height:52px;border-radius:12px;font-size:16px}
+.mPoste .acc .ok{background:#f6c400;font-weight:800;border:0}.mPoste small{color:#555;display:block}
+.mkPoste{background:#fff;border:2px solid #222;border-radius:4px;font:700 12px Arial;text-align:center;line-height:18px;box-shadow:0 1px 3px #0006}
+.mkPoste.n{border-color:#d32;color:#d32;border-style:dashed}.mkPoste.otro{opacity:.85}
 </style>
 </head>
 <body>
@@ -222,6 +233,7 @@ dialog::backdrop{background:#0008}
     <div class="ph">
       <h2 id="tit">Planilla</h2>
       <span class="meta" id="cnt"></span>
+      <div class="seg" id="modoKm" role="group" aria-label="Progresivas según"><span>Km según</span><button type="button" data-m="dnv" aria-pressed="true">postes KMZ DNV</button><button type="button" data-m="real" aria-pressed="false">postes reales</button></div>
     </div>
     <div class="meta" id="sub" style="margin:-4px 0 10px"></div>
     <div class="tw"><table id="tabla">

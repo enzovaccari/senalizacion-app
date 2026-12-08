@@ -134,7 +134,9 @@ const mirrorable = s => ['veleta', 'chevron'].includes(s.forma) || ['CHEV', 'CHE
 // espejo final: el automático por lado (veletas, chevrones) combinado con el que elige el usuario
 const espejo = (mir, s, it) => (!!mir && mirrorable(s)) !== (!!it.esp && !s.pl && puedeEspejar(s, null));
 const normRot = r => { r = Math.round(+r || 0) % 360; return r < 0 ? r + 360 : r; };
+const sincVistos = new Set();
 function renderTabla() {
+  try { renderModo(); const n = rutaN(proy()); if (n != null && !sincVistos.has(n)) { sincVistos.add(n); setTimeout(() => sincPostes(n), 800); } } catch (e) {}
   const p = proy();
   $('#tit').textContent = 'Planilla · ' + titulo(p);
   const n = p.items.filter(i => i.cod !== 'PK').length;
@@ -229,6 +231,7 @@ $('#btnGuardar').onclick = () => {
   else { it = {id: uid(), t: Date.now(), lat: F.lat, lon: F.lon, ...data}; p.items.push(it); toast(`${F.cod} guardada en ${prog || 'PK ' + data.val}`); if ($('#gpsAuto').checked && !it.lat) pedirGps(it); }
   DB.recientes = [F.cod, ...DB.recientes.filter(c => c !== F.cod)].slice(0, 12);
   save(); renderRecent(); limpiar(true);
+  if (it.cod === 'PK') posteComun(p, it);   // número o letra de un poste real: también en el registro común
   if (volverAlMapa) { volverAlMapa = false; setTimeout(() => $('#btnMapa').click(), 300); }
 };
 $('#btnCancel').onclick = () => limpiar(true);
@@ -241,9 +244,16 @@ async function kmDe(lat, lon) {
   const p = proy();
   if (!String(p.ruta || '').trim()) {
     const c = await window.GEO.rutaCerca(lat, lon); if (!c) return null;
-    p.ruta = String(c.ruta); save(); toast('Ruta ' + c.ruta + ' (sacada de la ubicación)'); return c;
+    p.ruta = String(c.ruta); save(); toast('Ruta ' + c.ruta + ' (sacada de la ubicación)'); sincPostes(rutaN(p)); return enModo(c, p);
   }
-  const e = await ejeProy(), r = e && window.GEO.km(e, lat, lon); return r && r.dist < 150 ? r : null;
+  const e = await ejeProy(), r = e && window.GEO.km(e, lat, lon); return r && r.dist < 150 ? enModo(r, p) : null;
+}
+// Km según la referencia elegida en el proyecto: KMZ de la DNV (km del eje) o postes reales; kmD = el de la DNV
+async function enModo(r, p) {
+  if (!r) return r;
+  const o = {...r, kmD: r.km};
+  if (modoReal(p)) { const ref = await refProy(p); if (ref) o.km = window.GEO.aReal(ref, r.km); }
+  return o;
 }
 // una señal movida (GPS o mapa): si su Km venía del GPS, se recalcula; si lo escribieron a mano, se respeta
 // forzar = la señal se movió a mano en el mapa: la progresiva pasa a ser la del lugar nuevo
@@ -251,10 +261,96 @@ async function actualizarKm(it, forzar) {
   if ((!it.kmAuto && !forzar) || it.lat == null) return false;
   const r = await kmDe(+it.lat, +it.lon); if (!r) return false;
   if (it._lam && r.lado) it.lado = r.lado;   // señal de lámina movida en el mapa: también toma el lado
+  if (forzar) it.kmAuto = true;   // movida a mano en el mapa: su Km sale del lugar (se recalcula si cambian los postes)
+  it.kmD = Math.round(r.kmD);
   const t = window.GEO.texto(r.km); if (t === it.prog) return false;
   it.prog = t; save(); renderTabla(); if (F.edit === it.id) $('#inProg').value = t; return t;
 }
 window.actualizarKm = actualizarKm;
+
+/* ---------- postes kilométricos reales (marcados en la ruta con GPS, compartidos por el equipo) ---------- */
+// DB.postes[ruta] = [{id, km, lat, lon, est, t, borrado}] · los marcados en el proyecto son además filas PK de la planilla
+if (!DB.postes) DB.postes = {};
+if (!DB.pendPostes) DB.pendPostes = [];
+const rutaN = p => window.GEO ? window.GEO.numRuta(p && p.ruta) : null;
+const postesRuta = n => (DB.postes[n] || []).filter(q => !q.borrado);
+const modoReal = p => (p || proy()).modoKm === 'real';
+const refCache = new Map();
+// referencia para pasar de Km DNV a Km de postes reales: solo los postes que están en la ruta (los N todavía no existen)
+async function refProy(p = proy()) {
+  const n = rutaN(p); if (n == null || !window.GEO) return null;
+  const ps = postesRuta(n).filter(q => q.est !== 'N' && q.lat != null);
+  const k = n + '|' + ps.map(q => q.id + ':' + q.t).join(',');
+  if (refCache.has(k)) return refCache.get(k);
+  const r = window.GEO.referencia(await ejeProy(), ps); refCache.set(k, r); return r;
+}
+// Km del proyecto (en su referencia) -> Km DNV, para ubicar en el mapa por progresiva
+async function refModo(p = proy()) { return modoReal(p) ? await refProy(p) : null; }
+// un PK del proyecto marcado en la ruta (GPS) o acomodado en el mapa pasa al registro común de la ruta
+function posteComun(p, it, borrar) {
+  const n = rutaN(p); if (n == null || it.cod !== 'PK') return;
+  const L = DB.postes[n] || (DB.postes[n] = []); let q = L.find(x => x.id === it.id);
+  if (!q && (borrar || it.lat == null || !['gps', 'mapa'].includes(it.ubic))) return;   // ubicado solo por su Km: no es un poste real
+  if (!q) { q = {id: it.id}; L.push(q); }
+  Object.assign(q, {km: +it.val, lat: +it.lat, lon: +it.lon, est: it.est || '', t: Date.now()});
+  if (borrar) q.borrado = true; else delete q.borrado;
+  if (!DB.pendPostes.includes(n)) DB.pendPostes.push(n);
+  save(); trasCambioPostes(p); sincPostes(n);
+}
+// marcar un poste desde el mapa: {km, lat, lon, est, ubic, id?}
+function guardarPoste(p, d) {
+  let it = d.id && p.items.find(i => i.id === d.id);
+  if (!it) { it = {id: d.id || uid(), t: Date.now(), cod: 'PK', lado: 'A', prog: '', pic: null, ley: '', med: '', obs: '', fotos: [], rot: 0, esp: false, kmAuto: false}; p.items.push(it); }
+  Object.assign(it, {val: String(d.km), est: d.est || '', lat: +d.lat, lon: +d.lon, ubic: d.ubic || 'gps'});
+  save(); renderTabla(); posteComun(p, it);
+  return it;
+}
+function borrarPoste(p, id) {
+  const n = rutaN(p), q = (DB.postes[n] || []).find(x => x.id === id), it = p.items.find(i => i.id === id);
+  if (it) { p.items = p.items.filter(i => i !== it); renderTabla(); }
+  if (q) { q.borrado = true; q.t = Date.now(); if (!DB.pendPostes.includes(n)) DB.pendPostes.push(n); }
+  save(); trasCambioPostes(p); sincPostes(n);
+}
+// cambió la referencia: en postes reales, las señales ubicadas en ruta o en el mapa recalculan su Km
+async function trasCambioPostes(p) {
+  if (!modoReal(p)) return;
+  for (const it of todasSenales(p)) if (it.cod !== 'PK' && it.kmAuto && it.lat != null && it.ubic !== 'km') await actualizarKm(it);
+  renderTabla();
+}
+// con el lugar en común: sube lo pendiente y trae lo de los demás (sin internet queda en espera)
+async function sincPostes(n) {
+  if (n == null || !navigator.onLine || !DB.codigoEquipo) return false;
+  try {
+    const pend = DB.pendPostes.includes(n);
+    const r = pend ? await api('PUT', '', {ruta: n, postes: DB.postes[n] || []}, '/api/postes') : await api('GET', '?ruta=' + n, undefined, '/api/postes');
+    const m = new Map(); for (const q of [...(DB.postes[n] || []), ...(r.postes || [])]) { const v = m.get(q.id); if (!v || (+q.t || 0) > (+v.t || 0)) m.set(q.id, q); }
+    const antes = JSON.stringify(DB.postes[n] || []);
+    DB.postes[n] = [...m.values()]; if (pend) DB.pendPostes = DB.pendPostes.filter(x => x !== n); save();
+    if (antes !== JSON.stringify(DB.postes[n])) { trasCambioPostes(proy()); document.dispatchEvent(new Event('postes')); }
+    return true;
+  } catch (e) { return false; }
+}
+addEventListener('online', () => setTimeout(() => { DB.pendPostes.forEach(sincPostes); sincPostes(rutaN(proy())); }, 2000));
+// selector de referencia: postes del KMZ de la DNV o postes reales; toda la planilla pasa a la otra
+async function cambiarModo(nuevo) {
+  const p = proy(), viejo = p.modoKm === 'real' ? 'real' : 'dnv'; if (viejo === nuevo) return;
+  const ref = await refProy(p);
+  if (nuevo === 'real' && !ref) { toast('Esta ruta todavía no tiene postes reales marcados: marcalos en el Mapa con "📍 Marcar poste"'); renderModo(); return; }
+  for (const it of todasSenales(p)) {
+    if (it.cod === 'PK' || !it.prog) continue;
+    const m = progNum(it.prog); if (isNaN(m)) continue;
+    const kd = viejo === 'real' ? window.GEO.aDnv(ref, m) : m;
+    it.prog = window.GEO.texto(nuevo === 'real' ? window.GEO.aReal(ref, kd) : kd); it.kmD = Math.round(kd);
+    delete it.kmMapa;
+  }
+  p.modoKm = nuevo; save(); renderTabla(); renderModo();
+  toast(nuevo === 'real' ? 'Progresivas según los postes reales' : 'Progresivas según el KMZ de la DNV');
+}
+function renderModo() {
+  const m = modoReal() ? 'real' : 'dnv';
+  document.querySelectorAll('#modoKm button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.m === m)));
+}
+document.querySelectorAll('#modoKm button').forEach(b => b.onclick = () => cambiarModo(b.dataset.m));
 $('#inProg').addEventListener('input', () => { F.kmAuto = false; });
 $('#btnKmGps').onclick = () => {
   if (!navigator.geolocation) return;
@@ -286,6 +382,7 @@ $('#btnBorrar').onclick = async () => {
   const p = proy(), it = p.items.find(i => i.id === F.edit); if (!it) return;
   if (!(await confirmar(`¿Borrar ${it.cod} en ${it.prog || 'PK ' + it.val}? No se puede deshacer.`))) return;
   (it.fotos || []).forEach(fotoDel); p.items = p.items.filter(i => i !== it); save(); limpiar(true); toast('Señal borrada');
+  if (it.cod === 'PK') posteComun(p, it, true);
 };
 
 /* ---------- eventos del formulario ---------- */
@@ -600,7 +697,8 @@ function cajaRotulo(p, lam) {
     t(L + 12, cy(5), 2.2, 'Ejecución'), t(L + 36, cy(5), 2.4, p.ejeF || ''), t(L + 76, cy(5), 2.8, p.eje || '-'),
     t(M + 15.5, T + h * 1.25, 3.8, 'Ministerio de Transporte y Obras Públicas', 'l', true, '#0000a5'), t(M + 15.5, T + h * 2.85, 3.8, 'División Seguridad en el Tránsito', 'l', true, '#0000a5'),
     t(M + 23, cy(4), 2.2, 'Archivo'), t(M + 58, cy(4), 2.2, 'Lámina'), t(M + 82.5, cy(4), 2.2, 'Lic/OT'),
-    t(M + 23, cy(5), 2.8, tit), t(M + 58, cy(5), 2.8, String(lam).padStart(2, '0')), t(M + 82.5, cy(5), 2.8, p.lic || '')];
+    t(M + 23, cy(5), 2.8, tit), t(M + 58, cy(5), 2.8, String(lam).padStart(2, '0')), t(M + 82.5, cy(5), 2.8, p.lic || ''),
+    t(M + 15.5, T + h * 3.55, 2.3, p.modoKm === 'real' ? 'Progresivas según postes kilométricos reales' : 'Progresivas según postes kilométricos DNV (KMZ)', 'l', false, '#333')];
   return {lines, txt, fill: [L, T, M - L, h * 2], escudo: {x: M + 2.5, y: T + 1.4, h: h * 4 - 2.8}};
 }
 // distribuye señales dentro de una celda; devuelve [{s, it, mir, x, y, sz, cap:{x,y,al}}]
@@ -814,10 +912,10 @@ function codigoEquipo(otra) {
   const c = prompt(otra ? 'Ese código no es el del equipo. Escribilo de nuevo:' : 'Código del equipo (se pide una sola vez):'); if (!c) return null;
   DB.codigoEquipo = c.trim(); save(); return DB.codigoEquipo;
 }
-async function api(metodo, q = '', cuerpo) {
+async function api(metodo, q = '', cuerpo, url = '/api/proyectos') {
   for (let i = 0; i < 2; i++) {
     const cod = codigoEquipo(i > 0); if (!cod) throw new Error('sin código');
-    const r = await fetch('/api/proyectos' + q, {method: metodo, headers: {'x-codigo': cod, ...(cuerpo ? {'Content-Type': 'application/json'} : {})}, body: cuerpo ? JSON.stringify(cuerpo) : undefined});
+    const r = await fetch(url + q, {method: metodo, headers: {'x-codigo': cod, ...(cuerpo ? {'Content-Type': 'application/json'} : {})}, body: cuerpo ? JSON.stringify(cuerpo) : undefined});
     if (r.status === 401) { DB.codigoEquipo = ''; continue; }
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'error ' + r.status);
     return r.json();
@@ -911,7 +1009,7 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
 // cuando termina de cargar la letra DNV se redibujan la planilla y la señal elegida
 if (document.fonts) document.fonts.load('20px DNV').then(() => { renderTabla(); renderSel(); }).catch(() => {});
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-window.__app = {DB, progNum, filas, proy, save, renderTabla};
+window.__app = {codigoEquipo, DB, progNum, filas, proy, save, renderTabla, guardarPoste, borrarPoste, postesRuta, sincPostes, refProy, refModo, modoReal, rutaN, cambiarModo, posteComun};
 // una señal sola (para el CAD georreferenciado): centrada en (0, 0) y con su lado mayor de S unidades
 function celdaSuelta(it, S) {
   const s = sen(it.cod), m = espejo(it.lado === 'D' || it.lado === 'LD', s, it), pic = picDe(it), rot = normRot(it.rot), b = caja(s, it.val, m, pic, layDe(it), rot);

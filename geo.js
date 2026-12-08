@@ -60,6 +60,34 @@ async function rutaCerca(la, lo, max = 150) {
   }
   return mejor;
 }
+// ---- postes reales (marcados en la ruta) ----
+// pares [Km DNV del lugar del poste, Km escrito en el poste], en metros y en orden; descarta los que no avanzan junto con el eje
+function referencia(eje, postes) {
+  if (!eje || !postes || !postes.length) return null;
+  const pr = [];
+  for (const q of postes) { const r = km(eje, +q.lat, +q.lon); if (r && r.dist < 150 && isFinite(+q.km)) pr.push([r.km, +q.km * 1000]); }
+  pr.sort((a, b) => a[0] - b[0]);
+  const ok = []; for (const x of pr) { const u = ok[ok.length - 1]; if (!u || (x[0] - u[0] > 20 && x[1] > u[1])) ok.push(x); }
+  return ok.length ? ok : null;
+}
+// entre dos postes la distancia se reparte; antes del primero y después del último se corre igual que ese poste
+function interp(pr, v, a, b) {
+  if (!pr || !isFinite(v)) return v;
+  const n = pr.length - 1;
+  if (v <= pr[0][a]) return v + pr[0][b] - pr[0][a];
+  if (v >= pr[n][a]) return v + pr[n][b] - pr[n][a];
+  for (let i = 0; i < n; i++) { const p = pr[i], q = pr[i + 1]; if (v <= q[a]) return p[b] + (v - p[a]) * (q[b] - p[b]) / (q[a] - p[a]); }
+  return v;
+}
+const aReal = (pr, kd) => interp(pr, kd, 0, 1), aDnv = (pr, kr) => interp(pr, kr, 1, 0);
+// número de poste que corresponde a un lugar: el poste del KMZ más cercano (a menos de 600 m), si no el Km redondeado
+function postePropuesto(eje, la, lo) {
+  if (!eje) return null;
+  const K = 111320, kx = K * Math.cos(la * Math.PI / 180); let mejor = null;
+  for (const [a, o, k] of eje.postes || []) { const d = Math.hypot((a - la) * K, (o - lo) * kx); if (!mejor || d < mejor.d) mejor = {d, k}; }
+  if (mejor && mejor.d < 600) return {km: Math.round(mejor.k), dist: mejor.d};
+  const r = km(eje, la, lo); return r ? {km: Math.round(r.km / 1000), dist: null} : null;
+}
 const texto = m => { const r = Math.round(m); return Math.floor(r / 1000) + '.' + String(r % 1000).padStart(3, '0'); };
-window.GEO = {cargar, km, punto, texto, numRuta, rutaCerca};
+window.GEO = {cargar, km, punto, texto, numRuta, rutaCerca, referencia, aReal, aDnv, postePropuesto};
 })();
