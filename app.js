@@ -174,7 +174,9 @@ function renderSel() {
   b.innerHTML = svgSen(s, $('#inVal').value, 60, F.esp && !s.pl, picDe({cod: s.cod, pic: F.pic, esp: F.esp}), F.est === 'R' ? {...(s.cod === 'INF' && F.dis ? {dis: F.dis} : {}), gris: true} : s.cod === 'INF' && F.dis ? {dis: F.dis} : null, F.rot) + `<span><b>${esc(s.cod)}</b>${esc(s.nom)}${s.med ? `<small style="display:block;color:var(--mute)">${esc(s.med)}</small>` : ''}</span>`;
   $('#lblVal').textContent = s.cod === 'PK' ? 'Número de PK' : s.cod === 'VEL' ? 'Cantidad (va en el texto)' : s.cod === 'P-AM' ? 'Altura (ej. 4.20 m)' : s.var === 'num' ? 'Número / valor en la señal' : s.pl ? 'Texto en la señal (una o varias líneas)' : 'Valor en la señal';
   $('#picRow').style.display = s.pl ? '' : 'none';
-  $('#infRow').style.display = s.cod === 'INF' ? '' : 'none';
+  $('#infRow').style.display = s.cod === 'PK' ? 'none' : '';
+  $('#infDis').textContent = s.cod === 'INF' ? '✎ Diseñar / editar la señal' : '✎ Hacerla pantalla (textos, flechas, ruteros, pictogramas)';
+  $('#infPlant').style.display = s.cod === 'INF' ? '' : 'none';
   $('label[for=inMed]').textContent = medEnObs(s) ? 'Medidas (van en OBS.)' : 'Medidas (no van en la planilla)';
   const vel = s.cod === 'VEL'; $('#velRow').style.display = vel ? '' : 'none'; $('#inVal').closest('div').style.visibility = vel ? 'hidden' : '';
   if (vel) segSet('#segVel', $('#inVal').value);
@@ -457,7 +459,12 @@ function nomPlantilla(p) {
 window.INF_PROPIAS = () => DB.plantInf || [];
 window.INF_BORRAR_PROPIA = nom => { DB.plantInf = (DB.plantInf || []).filter(p => p.nom !== nom); save(); toast('Plantilla borrada'); };
 const medInf = () => { if (F.cod === 'INF' && F.dis && (!$('#inMed').value || $('#inMed').dataset.auto === '1')) { $('#inMed').value = window.INF.medida(F.dis); $('#inMed').dataset.auto = '1'; } };
-function disenarInf() { window.INF.abrirEditor(F.dis, d => { F.dis = d; medInf(); renderSel(); }); }
+function disenarInf() {
+  if (F.cod === 'INF') { window.INF.abrirEditor(F.dis, d => { F.dis = d; medInf(); renderSel(); }); return; }
+  // desde una señal del catálogo: pantalla en blanco del color de su tipo (reglamentaria blanca con borde rojo, preventiva amarilla)
+  const s = sen(F.cod), color = /^R/.test(s.cod) ? 'reglamentaria' : /^P/.test(s.cod) ? 'amarillo' : 'verde';
+  window.INF.abrirEditor(window.INF.nuevo(color, 1.8, 0.9), d => { F.cod = 'INF'; F.pic = null; F.dis = d; $('#inMed').value = ''; medInf(); renderSel(); toast('Ahora es una pantalla diseñada'); });
+}
 function elegirSenal(cod) {
   const ant = F.cod; F.cod = cod; const s = sen(cod);
   if (cod === 'INF' && !F.dis) { F.dis = window.INF.nuevo(); medInf(); renderSel(); disenarInf(); return; }

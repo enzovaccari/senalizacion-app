@@ -9,7 +9,7 @@
 'use strict';
 const LIB = window.INF_LIB || {}, PAL = window.INF_COLORES || [];
 if (window.ESCUDO && !LIB.ESCUDO) LIB.ESCUDO = {nom: 'Escudo MTOP', tipo: 'logo', w: Math.round(window.ESCUDO.w * 100), h: 100};
-const COLORES = {verde: '#29a500', azul: '#0000ff', blanco: '#ffffff', amarillo: '#ffd200'};
+const COLORES = {verde: '#29a500', azul: '#0000ff', blanco: '#ffffff', amarillo: '#ffd200', reglamentaria: '#ffffff'};   // reglamentaria: blanca con borde rojo
 const colorFondo = c => COLORES[c] || c || COLORES.verde;
 // texto blanco sobre verde y azul (y fondos oscuros); negro sobre blanco y amarillo
 function oscuro(hex) { const h = hex.replace('#', ''); const r = parseInt(h.slice(0, 2), 16), g = parseInt(h.slice(2, 4), 16), b = parseInt(h.slice(4, 6), 16); return (0.299 * r + 0.587 * g + 0.114 * b) < 150; }
@@ -52,8 +52,8 @@ function achicar(pts, d) {
 function primsFondo(f, K) {
   const P = [], c = colorFondo(f.color), tc = colorTexto(f), pts = contorno(f, K);
   P.push({t: 'poly', pts, fill: c, stroke: oscuro(c) ? null : '#000000', w: oscuro(c) ? 0 : 0.6});
-  const d = Math.max(0.012, 0.0165 * f.w) * K, grueso = Math.max(0.008, 0.011 * f.w) * K;
-  P.push({t: 'poly', pts: bordeInterior(f, K, d), fill: null, stroke: tc, w: grueso});
+  const rg = f.color === 'reglamentaria', d = Math.max(0.012, 0.0165 * f.w) * K * (rg ? 1.6 : 1), grueso = Math.max(0.008, 0.011 * f.w) * K * (rg ? 2.6 : 1);
+  P.push({t: 'poly', pts: bordeInterior(f, K, d), fill: null, stroke: rg ? '#e30613' : tc, w: grueso});
   if (f.forma === 'recuadro' && f.div) { const x = -f.w * K / 2 + f.div * K, hh = f.h * K / 2 - d; P.push({t: 'line', x1: x, y1: -hh, x2: x, y2: hh, stroke: tc, w: grueso}); }
   return P;
 }
@@ -173,7 +173,7 @@ function html() {
   <div class="mh"><h3>Señal informativa</h3><button class="ghost" id="iDesh" aria-label="Deshacer">↶ Deshacer</button><button class="ghost" data-close>Cancelar</button><button class="ghost" id="iOk" style="background:var(--verde2);color:#fff;border-color:var(--verde2)">Listo</button></div>
   <div class="ibody">
     <div class="iizq">
-      <div class="iFila"><span class="l">Color</span><div class="seg" id="iCol"><button data-v="verde">Verde</button><button data-v="azul">Azul</button><button data-v="blanco">Blanco</button></div></div>
+      <div class="iFila"><span class="l">Color</span><div class="seg" id="iCol"><button data-v="verde">Verde</button><button data-v="azul">Azul</button><button data-v="blanco">Blanco</button><button data-v="amarillo">Amarillo</button><button data-v="reglamentaria">Blanco y rojo (reglamentaria)</button></div></div>
       <div class="iFila"><span class="l">Forma</span><div class="seg" id="iForma"><button data-v="rect" aria-label="Rectángulo">▭</button><button data-v="flecha-d" aria-label="Flecha a la derecha">▭▷</button><button data-v="flecha-i" aria-label="Flecha a la izquierda">◁▭</button><button data-v="recuadro" aria-label="Con recuadro para rutero">▯▭</button></div></div>
       <div class="iFila"><span class="l">Medida</span><select id="iMed">${MEDIDAS.map(([w, h]) => `<option value="${w}x${h}">${w.toFixed(2)} x ${h.toFixed(2)}</option>`).join('')}<option value="otra">Otra…</option></select>
         <span id="iOtra" style="display:none"><input type="number" id="iW" step="0.05" min="0.2" inputmode="decimal" aria-label="Ancho (m)"> x <input type="number" id="iH" step="0.05" min="0.2" inputmode="decimal" aria-label="Alto (m)"></span></div>
@@ -299,9 +299,11 @@ function lista(titulo, items) {
   });
 }
 const miniatura = (d, n = 104) => window.DIBUJO.svgSen({cod: 'INF'}, '', n, false, null, {dis: d});
+const NOM_PIC = {PIC01: 'Aeropuerto', PIC02: 'Termas', PIC03: 'Playa', PIC04: 'Deportes', PIC05: 'Ciudad', PIC06: 'Caza', PIC07: 'Combustible', PIC08: 'Cambio', PIC09: 'Patrimonio', PIC10: 'Casino', PIC11: 'Deportes (básquet, ciclismo)', PIC12: 'Náutica', PIC13: 'Hotel', PIC14: 'Laguna', PIC15: 'Parque / descanso', PIC16: 'Pesca', PIC17: 'Puerto', PIC18: 'Restaurante', PIC19: 'Fotografía / mirador', PIC20: 'Zoológico', PIC21: 'Ñandú (fauna)', PIC22: 'Aves', PIC23: 'Fauna marina', PIC24: 'Primeros auxilios'};
 async function elegirPicto() {
-  const cods = Object.keys(I.LIB).filter(c => I.LIB[c].tipo === 'pic' || /^E\d/.test(c));
-  const r = await lista('Pictogramas y partes de las señales de ejemplo', cods.map(c => ({nom: I.LIB[c].tipo === 'pic' ? I.LIB[c].nom : 'De ejemplo', svg: miniatura({fondo: {color: dis.fondo.color, forma: 'rect', w: 1, h: 1}, el: [{t: 'g', cod: c, x: 0, y: 0, tam: 0.85}]}, 84)})));
+  // primero los pictogramas cuadrados (con su nombre), después las partes de las señales de ejemplo
+  const cods = [...Object.keys(I.LIB).filter(c => I.LIB[c].tipo === 'pic'), ...Object.keys(I.LIB).filter(c => I.LIB[c].tipo !== 'pic' && /^E\d/.test(c))];
+  const r = await lista('Pictogramas (y partes de las señales de ejemplo, al final)', cods.map(c => ({nom: I.LIB[c].tipo === 'pic' ? (NOM_PIC[c] || I.LIB[c].nom) : 'De ejemplo', svg: miniatura({fondo: {color: dis.fondo.color, forma: 'rect', w: 1, h: 1}, el: [{t: 'g', cod: c, x: 0, y: 0, tam: 0.85}]}, 84)})));
   if (r && r.i != null) agregar('g', cods[r.i]);
 }
 async function elegirPlantilla() {
