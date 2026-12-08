@@ -18,15 +18,43 @@ const tieneGps = it => it.lat != null && it.lat !== '' && !isNaN(+it.lat) && it.
 
 function armar() {
   const d = document.createElement('dialog'); d.id = 'dMapa'; d.className = 'dmapa';
-  d.innerHTML = `<div class="mh"><h3 id="mTit">Mapa del proyecto</h3>
-    <button class="ghost" id="mYo" aria-pressed="true">◎ Seguirme</button><button class="ghost" id="mAjustar">Ver todas</button><button class="ghost" id="mNueva" aria-pressed="false" style="background:var(--verde2);color:#fff;border-color:var(--verde2)">＋ Agregar señal</button><button class="ghost" id="mNuevaGps">＋ Señal aquí (GPS)</button><button class="ghost" id="mPoste" style="background:#fff;border:2px solid #222;font-weight:800">📍 Marcar poste</button><button class="ghost" id="mKm">Ubicar por Km las que faltan</button><button class="ghost" id="mBajar">⬇ Bajar mapa de la ruta</button><button class="ghost" data-close>Cerrar</button></div>
-    <div id="mAviso" class="mAviso" style="display:none"></div><div id="mMapa"></div><div id="mYoKm" class="mYoKm" style="display:none"></div><div id="mPosteP" class="mPoste" style="display:none"></div>`;
+  // el mapa ocupa todo; arriba solo el título, a la derecha ◎ y ⤢, abajo una barra angosta con lo de todos los días y "⋯ Más"
+  d.innerHTML = `<div class="mh mbar"><h3 id="mTit">Mapa del proyecto</h3><button class="mx" data-close aria-label="Cerrar mapa">✕</button></div>
+    <div id="mAviso" class="mAviso" style="display:none"></div><div id="mMapa"></div>
+    <div class="mlado"><button id="mYo" aria-pressed="true" title="Seguirme" aria-label="Seguirme">◎</button></div>
+    <div class="mfab">
+      <div class="mmenu" id="mMenu" hidden>
+        <button id="mNueva" aria-pressed="false"><i>＋</i>Agregar señal (tocando el mapa)</button>
+        <button id="mNuevaGps"><i>📍</i>Señal aquí (GPS)</button>
+        <button id="mPoste"><i class="ip">km</i>Marcar poste</button>
+        <button id="mAjustar"><i>⤢</i>Ver todas las señales</button>
+        <button id="mKm"><i>≈</i>Ubicar por Km las que faltan</button>
+        <button id="mBajar"><i>⬇</i>Bajar mapa de la ruta</button>
+      </div>
+      <button id="mMas" aria-expanded="false" aria-label="Opciones del mapa">☰</button>
+    </div>
+    <div id="mYoKm" class="mYoKm" style="display:none"></div><div id="mPosteP" class="mPoste" style="display:none"></div>`;
   document.body.appendChild(d);
   const st = document.createElement('style');
-  st.textContent = `.dmapa{width:98vw;max-width:98vw;height:96vh;max-height:96vh}.dmapa #mMapa{height:calc(96vh - 70px)}
+  st.textContent = `.dmapa{width:98vw;max-width:98vw;height:96vh;max-height:96vh;padding:0;overflow:hidden}.dmapa #mMapa{position:absolute;left:0;right:0;top:40px;bottom:0;height:auto}
+  .dmapa .mbar{position:absolute;left:0;right:0;top:0;height:40px;padding:0 6px 0 12px;gap:6px;z-index:1001}.dmapa .mbar h3{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+  .dmapa .mx{width:36px;height:36px;border:0;background:none;font-size:20px;flex:none}
+  .dmapa .mlado{position:absolute;right:10px;top:96px;z-index:1000;display:flex;flex-direction:column;gap:8px}
+  .dmapa .mlado button{width:40px;height:40px;border-radius:50%;border:0;background:#fff;box-shadow:0 1px 5px #0005;font-size:20px;line-height:1;padding:0}
+  .dmapa .mfab{position:absolute;right:12px;bottom:22px;z-index:1000;display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+  .dmapa #mMas{width:54px;height:54px;border-radius:50%;border:0;background:#0b3d2e;color:#fff;font-size:24px;box-shadow:0 2px 10px #0006}
+  .dmapa #mMas[aria-expanded=true]{background:#fff;color:#0b3d2e}
+  .dmapa .mmenu{background:#fff;border-radius:14px;box-shadow:0 4px 18px #0005;padding:6px;display:flex;flex-direction:column;min-width:240px;max-width:calc(100vw - 24px)}
+  .dmapa .mmenu[hidden]{display:none}
+  .dmapa .mmenu button{display:flex;align-items:center;gap:12px;border:0;background:none;border-radius:9px;padding:11px 12px;text-align:left;font:600 15px system-ui;color:#123}
+  .dmapa .mmenu button:active,.dmapa .mmenu button[aria-pressed=true]{background:#e3efe8}
+  .dmapa .mmenu i{font-style:normal;width:24px;text-align:center;font-size:18px}.dmapa .mmenu .ip{font:800 10px Arial;border:1.5px solid #123;border-radius:3px;padding:1px 2px;width:auto}
+  .dmapa .mAviso{position:absolute;left:0;right:0;top:40px;z-index:1001}
+  .dmapa .mPoste{bottom:14px;z-index:1002}
+  @media (max-width:700px){.dmapa{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;margin:0;border-radius:0}}
   .mpopsen{display:flex;justify-content:center;margin:2px 0 8px}.mpopsen svg{width:230px;height:auto;max-height:200px;max-width:65vw}
   .dmapa .mAviso{background:#fff3c4;color:#000;padding:8px 14px;font-weight:600}
-  .dmapa{position:relative}#mYo[aria-pressed=true]{background:#1a73e8;color:#fff;border-color:#1a73e8}.mYoKm{position:absolute;left:12px;bottom:14px;z-index:1000;background:#1a73e8;color:#fff;font:700 15px system-ui;padding:8px 12px;border-radius:10px;box-shadow:0 2px 8px #0006;pointer-events:none}
+  .dmapa{position:relative}#mYo[aria-pressed=true]{background:#1a73e8!important;color:#fff}.mYoKm{position:absolute;left:50%;transform:translateX(-50%);top:48px;z-index:1000;background:#1a73e8;color:#fff;font:700 13px system-ui;padding:5px 10px;border-radius:9px;box-shadow:0 2px 8px #0006;pointer-events:none;white-space:nowrap}
   .mk{background:none;border:0}.mk svg{filter:drop-shadow(0 1px 2px #0008)}.mk b{position:absolute;left:100%;top:0;font:700 11px system-ui;background:#fff;color:#000;padding:0 3px;border-radius:3px;white-space:nowrap}
   .mpop table{border-collapse:collapse;width:auto}.mkAprox{opacity:.6}.mkAprox b{background:#fff3c4!important}.mpop td,.mpop tr{border:0!important;height:auto!important;padding:1px 8px 1px 0!important;vertical-align:top;background:none!important;font-size:13px}.mpop .row{display:flex;gap:6px;margin-top:8px}.mpop button,.mpop a{border:1px solid #ccc;border-radius:8px;padding:6px 10px;background:#f4f4f4;color:#000;text-decoration:none;font-weight:600}`;
   document.head.appendChild(st);
@@ -35,8 +63,11 @@ function armar() {
   $('#mYo').onclick = () => { siguiendo = !siguiendo; $('#mYo').setAttribute('aria-pressed', siguiendo); if (siguiendo) { if (yoPos) mapa.setView(yoPos, Math.max(mapa.getZoom(), 16)); else { seguirYo(); A_.toast('Buscando tu ubicación…'); centrarYo = true; } } };
   d.addEventListener('close', pararYo);
   $('#mAjustar').onclick = () => { siguiendo = false; $('#mYo').setAttribute('aria-pressed', 'false'); ajustar(); };
-  $('#mBajar').onclick = () => bajarZona();
-  $('#mKm').onclick = () => ubicarPorKm();
+  const menu = v => { $('#mMenu').hidden = !v; $('#mMas').setAttribute('aria-expanded', String(v)); };
+  $('#mMas').onclick = () => menu($('#mMenu').hidden);
+  $('#mMenu').addEventListener('click', e => { if (e.target.closest('button')) menu(false); });
+  $('#mBajar').onclick = () => { menu(false); bajarZona(); };
+  $('#mKm').onclick = () => { menu(false); ubicarPorKm(); };
   // 📍 Marcar poste: con el GPS (parado al lado del poste) o tocando el mapa
   $('#mPoste').onclick = () => {
     const p = A_.proy(); if (!String(p.ruta || '').trim()) { const r = prompt('¿Qué ruta es? (número, ej. 17)'); if (!r || !r.trim()) return; p.ruta = r.trim(); A_.save(); }
@@ -204,10 +235,10 @@ async function bajarZona() {
   const mb = Math.round(urls.length * 18 / 1024);
   if (!confirm(`Se va a guardar el satélite de ${que}: ${urls.length} imágenes (unos ${mb} MB).${set.size > MAX ? ' Es mucho: se baja una parte; poné Desde y Hasta en el proyecto para bajar solo el tramo.' : ''} Conviene hacerlo con wifi. ¿Seguir?`)) return;
   const c = await caches.open('senal-mapas'); let hechas = 0, fallas = 0;
-  const btn = $('#mBajar'), cola = urls.slice();
-  const trabajar = async () => { while (cola.length) { const u = cola.shift(); try { if (!(await c.match(u))) { const r = await fetch(u, {mode: 'no-cors'}); await c.put(u, r); } } catch (e) { fallas++; } hechas++; if (hechas % 20 === 0) btn.textContent = `⬇ ${Math.round(hechas / urls.length * 100)} %`; } };
+  const av = $('#mAviso'), cola = urls.slice(); av.textContent = '⬇ Bajando el mapa: 0 %'; av.style.display = '';
+  const trabajar = async () => { while (cola.length) { const u = cola.shift(); try { if (!(await c.match(u))) { const r = await fetch(u, {mode: 'no-cors'}); await c.put(u, r); } } catch (e) { fallas++; } hechas++; if (hechas % 20 === 0) av.textContent = `⬇ Bajando el mapa: ${Math.round(hechas / urls.length * 100)} % (podés seguir usando el mapa)`; } };
   await Promise.all([1, 2, 3, 4, 5, 6].map(trabajar));
-  btn.textContent = '⬇ Bajar mapa de la ruta';
+  av.style.display = 'none';
   A_.toast(fallas ? `Mapa guardado (faltaron ${fallas} imágenes: volvé a tocar el botón para completarlas)` : 'Satélite guardado: elegí la capa Satélite para verlo sin internet');
 }
 let A_ = null;
